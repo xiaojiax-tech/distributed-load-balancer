@@ -1,0 +1,32 @@
+{
+  "name": "distributed-load-balancer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Distributed load balancer with health checks (RR / LC / Weighted / Sticky)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev:lb": "tsx watch src/lb.ts",
+    "start:lb": "tsx src/lb.ts",
+    "dev:backends": "node scripts/dev-backends.mjs",
+    "dev:backend": "tsx watch src/backend-server.ts",
+    "start:backend": "tsx src/backend-server.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "fastify": "^5.0.0",
+    "http-proxy": "^1.18.1",
+    "ioredis": "^5.4.1",
+    "tsx": "^4.19.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/http-proxy": "^1.17.15",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

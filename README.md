@@ -1,2 +1,216 @@
-# distributed-load-balancer
-分布式系统期末作业
+# Distributed Load Balancer with Health Checks
+
+用 TypeScript + Fastify + http-proxy 实现的分布式负载均衡器，带主动健康检查、会话粘性、Redis 多实例同步和实时控制台。
+
+## 功能
+
+- **三种负载算法**：Round-Robin / Least-Connections / Smooth Weighted Round-Robin（可运行时切换）
+- **主动健康检查**：定时探测 `/health`，连续失败 N 次自动摘除，连续成功 M 次自动恢复
+- **故障转移**：转发失败立即标记该后端不健康，幂等请求自动重试到下一台
+- **会话粘性（可开关）**：HMAC 签名的 Cookie，同一客户端尽量落到同一后端
+- **分布式**：多个 LB 实例通过 Redis Pub/Sub 同步后端列表、健康状态和权重
+- **管理 API + 控制台**：实时 QPS/延迟曲线、后端增删改权重、算法切换、粘性开关、请求日志、一键造流量
+- **可观测**：QPS、平均延迟、P95、错误率、每后端请求数/错误数
+
+## 架构
+
+```
+         客户端 / 压测工具
+               │
+       ┌───────┴────────┐
+       ▼                ▼
+     LB-1             LB-2         代理 :8080 / :8090，管理端 :8081 / :8082
+       │                │
+       └───── Redis ────┘         共享后端列表 + 健康状态 + Pub/Sub
+               │
+   ┌───────────┼───────────┬───────────┐
+   ▼           ▼           ▼           ▼
+backend-1   backend-2   backend-3   backend-4
+ (weight 3)   (1)         (1)         (1)
+```
+
+## 快速开始
+
+### 方式一：Docker（推荐，含 Redis 与双 LB）
+
+```bash
+docker compose up --build
+```
+
+- 代理入口：http://localhost:8080 （LB-1）、http://localhost:8090 （LB-2）
+- 控制台：http://localhost:8081/ （LB-1）、http://localhost:8082/ （LB-2）
+- 后端：容器内统一 3001，宿主机映射到 http://localhost:3101 … 3104
+
+### 方式二：本地运行，纯内存（不需要 Redis）
+
+```bash
+npm install
+
+# 一条命令起 3 个后端（3101 / 3102 / 3103）
+npm run dev:backends
+
+# 另开一个终端启动 LB
+npm run dev:lb
+```
+
+想手动分开起也可以：
+
+```bash
+PORT=3101 BACKEND_ID=backend-1 npm run start:backend
+PORT=3102 BACKEND_ID=backend-2 npm run start:backend
+PORT=3103 BACKEND_ID=backend-3 npm run start:backend
+```
+
+Windows PowerShell 写法：
+
+```powershell
+$env:PORT=3102; $env:BACKEND_ID="backend-2"; npm run start:backend
+```
+
+> 后端端口从 **3101 起**，整段避开 3000/3001 这类常被其它开发服务占用的端口。
+
+### 方式三：本地运行 + Redis
+
+```bash
+docker run -d --name lb-redis -p 6379:6379 redis:7-alpine
+# 复制 .env.example 为 .env，取消 REDIS_URL 那一行的注释
+npm run dev:lb
+```
+
+## 环境变量
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `LB_ID` | `lb-1` | 实例标识，显示在控制台 |
+| `LB_PORT` | `8080` | 代理监听端口 |
+| `ADMIN_PORT` | `8081` | 管理 API + 控制台端口 |
+| `ALGORITHM` | `round-robin` | `round-robin` / `least-connections` / `weighted` |
+| `STICKY` | `false` | 启动时是否开启会话粘性 |
+| `SESSION_SECRET` | `dev-secret-change-me` | Cookie 签名密钥，多实例必须一致 |
+| `STICKY_TTL_MS` | `600000` | 粘性 Cookie 有效期 |
+| `REDIS_URL` | 未设置 | **可选**，不配置则纯内存运行 |
+| `BACKENDS` | `http://localhost:3101#3,...` | 后端列表，见下方权重语法 |
+| `HEALTH_PATH` | `/health` | 健康检查路径 |
+| `HEALTH_INTERVAL_MS` | `2000` | 探测间隔 |
+| `HEALTH_TIMEOUT_MS` | `1000` | 单次探测超时 |
+| `HEALTH_FAILURE_THRESHOLD` | `3` | 连续失败多少次摘除 |
+| `HEALTH_SUCCESS_THRESHOLD` | `2` | 连续成功多少次恢复 |
+| `PROXY_TIMEOUT_MS` | `10000` | 转发超时 |
+| `MAX_RETRIES` | `1` | 幂等请求的失败重试次数 |
+| `REQUEST_LOG_SIZE` | `100` | 控制台保留的请求日志条数 |
+
+### 后端权重语法
+
+`BACKENDS` 用逗号分隔，每项是 `http://host:port`，可以用 `#weight` 指定权重：
+
+```env
+BACKENDS=http://localhost:3101#3,http://localhost:3102,http://localhost:3103
+```
+
+上面这组配置在 `weighted` 算法下，3101 大约会拿到 3/5 的流量。运行时也可以直接在控制台表格里改权重。
+
+## 控制台
+
+打开 `http://localhost:8081/`：
+
+- **顶部指标**：QPS、平均延迟、P95、活跃连接、总请求、错误率
+- **曲线**：QPS 与延迟的实时走势（客户端保留最近 60 个采样点）
+- **后端表格**：健康状态、权重（可直接改）、活跃连接、累计请求/错误、最近探测时间、移除
+- **控制面板**：切换算法、开关会话粘性、一键发 10/50/100 个真实请求
+- **最近请求**：时间、方法、路径、命中的后端、状态码、耗时
+
+## 管理 API
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/admin/stats` | QPS、平均延迟、P95、请求数、错误数、错误率 |
+| GET | `/admin/logs?limit=50` | 最近的请求日志 |
+| GET | `/admin/backends` | 后端列表及健康状态 |
+| POST | `/admin/backends` | 新增后端 `{ "url": "...", "weight": 2 }` |
+| PATCH | `/admin/backends/:id` | 修改权重 `{ "weight": 3 }` |
+| DELETE | `/admin/backends/:id` | 移除后端 |
+| GET | `/admin/algorithm` | 查看当前算法 |
+| POST | `/admin/algorithm` | 切换算法 `{ "algorithm": "weighted" }` |
+| GET | `/admin/sticky` | 查看粘性开关 |
+| POST | `/admin/sticky` | 开关粘性 `{ "sticky": true }` |
+| GET | `/admin/config` | 实例信息（端口、模式、后端数量等） |
+| POST | `/admin/test` | 从代理端口发真实请求 `{ "count": 20 }` |
+
+## 演示脚本
+
+```bash
+# 1. 轮询
+for i in $(seq 1 8); do curl -s http://localhost:8080/; echo; done
+
+# 2. 切换算法（也可以点控制台按钮）
+curl -X POST http://localhost:8081/admin/algorithm \
+  -H 'content-type: application/json' \
+  -d '{"algorithm":"weighted"}'
+
+# 3. 故障注入：停掉 backend-2，观察控制台变红并停止接收流量
+docker compose stop backend-2
+
+# 4. 恢复
+docker compose start backend-2
+
+# 5. 会话粘性
+curl -X POST http://localhost:8081/admin/sticky \
+  -H 'content-type: application/json' \
+  -d '{"sticky":true}'
+curl -c cookies.txt http://localhost:8080/
+for i in $(seq 1 5); do curl -b cookies.txt http://localhost:8080/; echo; done
+
+# 6. 单台后端故障（验证重试）
+curl -s http://localhost:8080/fail
+```
+
+## 压测与实验数据
+
+```bash
+# 安装 hey（macOS: brew install hey / Go: go install github.com/rakyll/hey@latest）
+hey -n 5000 -c 50 http://localhost:8080/
+
+# 依次切换三种算法，各跑一次，记录控制台上的 QPS / 平均延迟 / P95
+```
+
+建议每组跑 3 次取中位数，把结果整理成对比表或柱状图写进报告。
+
+## 目录结构
+
+```
+src/
+  balancer/        负载算法（RR / LC / Weighted）与工厂
+  health/          主动健康检查
+  registry/        后端注册表 + Redis 同步
+  session/         Cookie 解析与会话粘性签名
+  metrics/         QPS / 延迟 / 错误率 / 请求日志
+  proxy/           基于 http-proxy 的代理服务（含 WebSocket）
+  admin/           管理 REST API + 控制台静态页
+  lb.ts            LB 入口（组装 + 优雅退出）
+  backend-server.ts 用于测试的简易后端（支持 /fail、/slow、随机错误）
+dashboard/
+  index.html       单文件控制台（无构建步骤）
+```
+
+## 设计取舍
+
+- **健康状态通过 Redis 同步**，两个 LB 实例视图最终一致；但每个 LB 仍各自执行探测，网络分区时可能出现短暂不一致。
+- **`activeConnections` 是 per-LB 视角**，不是全局连接数；需要全局值时应改由 Redis 计数器维护。
+- **粘性 Cookie 使用 HMAC 签名**防篡改，密钥在所有 LB 之间共享，因此跨实例粘性成立。
+- **代理失败即摘除**：转发报错会立刻把后端标记为不健康，不等健康检查，牺牲一点准确性换取故障转移速度。
+- **只对幂等请求重试**（GET/HEAD/OPTIONS），避免 POST 被重复执行。
+- 管理端没有鉴权，只适合内网演示；生产环境应加认证和限流。
+
+## 常见问题
+
+**`EADDRINUSE`**：端口被占用。改 `LB_PORT` / `ADMIN_PORT` / `PORT`，或结束占用进程。
+
+**某台后端一直 DOWN，`lastError` 是 `HTTP 401` 或 `fetch failed`**：说明那个端口上有别的程序在监听。
+Windows 上 `localhost` 可能先解析到 `::1`，如果别的服务正好占着 `::1:<端口>`，请求会打到它身上。
+换一个空闲端口即可；确实需要保留该端口时，把该后端地址临时写成 `http://127.0.0.1:<端口>`。
+
+**控制台显示「离线」**：管理端没起来，或访问的不是 `ADMIN_PORT`。
+
+**`redis unavailable, running without sync`**：配置了 `REDIS_URL` 但 Redis 没起。LB 会自动降级为内存模式，不影响单实例使用。
+
+**控制台 404**：`dashboard/index.html` 不存在，或 LB 的工作目录不是项目根目录（静态文件按 `process.cwd()` 查找）。

@@ -1,0 +1,112 @@
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    restart: unless-stopped
+
+  backend-1:
+    build: .
+    command: ["npm", "run", "start:backend"]
+    environment:
+      BACKEND_ID: backend-1
+      PORT: "3001"
+      SIMULATED_DELAY_MS: "20"
+    ports:
+      - "3101:3001"
+    restart: unless-stopped
+
+  backend-2:
+    build: .
+    command: ["npm", "run", "start:backend"]
+    environment:
+      BACKEND_ID: backend-2
+      PORT: "3001"
+      SIMULATED_DELAY_MS: "20"
+    ports:
+      - "3102:3001"
+    restart: unless-stopped
+
+  backend-3:
+    build: .
+    command: ["npm", "run", "start:backend"]
+    environment:
+      BACKEND_ID: backend-3
+      PORT: "3001"
+      SIMULATED_DELAY_MS: "20"
+    ports:
+      - "3103:3001"
+    restart: unless-stopped
+
+  backend-4:
+    build: .
+    command: ["npm", "run", "start:backend"]
+    environment:
+      BACKEND_ID: backend-4
+      PORT: "3001"
+      SIMULATED_DELAY_MS: "20"
+    ports:
+      - "3104:3001"
+    restart: unless-stopped
+
+  lb-1:
+    build: .
+    command: ["npm", "run", "start:lb"]
+    environment:
+      LB_ID: lb-1
+      LB_PORT: "8080"
+      ADMIN_PORT: "8081"
+      REDIS_URL: redis://redis:6379
+      BACKENDS: "http://backend-1:3001#3,http://backend-2:3001,http://backend-3:3001,http://backend-4:3001"
+      ALGORITHM: round-robin
+      STICKY: "false"
+      SESSION_SECRET: super-secret-shared
+    ports:
+      - "8080:8080"
+      - "8081:8081"
+    depends_on:
+      redis:
+        condition: service_healthy
+      backend-1:
+        condition: service_started
+      backend-2:
+        condition: service_started
+      backend-3:
+        condition: service_started
+      backend-4:
+        condition: service_started
+    restart: unless-stopped
+
+  lb-2:
+    build: .
+    command: ["npm", "run", "start:lb"]
+    environment:
+      LB_ID: lb-2
+      LB_PORT: "8080"
+      ADMIN_PORT: "8082"
+      REDIS_URL: redis://redis:6379
+      BACKENDS: "http://backend-1:3001#3,http://backend-2:3001,http://backend-3:3001,http://backend-4:3001"
+      ALGORITHM: round-robin
+      STICKY: "false"
+      SESSION_SECRET: super-secret-shared
+    ports:
+      - "8090:8080"
+      - "8082:8082"
+    depends_on:
+      redis:
+        condition: service_healthy
+      backend-1:
+        condition: service_started
+      backend-2:
+        condition: service_started
+      backend-3:
+        condition: service_started
+      backend-4:
+        condition: service_started
+    restart: unless-stopped

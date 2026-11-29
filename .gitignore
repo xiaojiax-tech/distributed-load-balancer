@@ -1,0 +1,48 @@
+# ---- 依赖 ----
+node_modules/
+
+# ---- 构建产物 ----
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# ---- 环境变量（.env.example 要提交）----
+.env
+.env.*
+!.env.example
+
+# ---- 日志 ----
+*.log
+logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---- 测试 / 覆盖率 ----
+coverage/
+.nyc_output/
+
+# ---- 本地运行时产生的文件 ----
+cookies.txt
+dump.rdb
+appendonly.aof
+*.pid
+
+# ---- 编辑器 / IDE ----
+.vscode/
+.idea/
+*.iml
+*.swp
+*.swo
+
+# ---- 操作系统 ----
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ---- 杂项缓存 ----
+.cache/
+.eslintcache
+.tmp-*
