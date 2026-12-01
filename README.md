@@ -69,7 +69,30 @@ $env:PORT=3102; $env:BACKEND_ID="backend-2"; npm run start:backend
 
 > 后端端口从 **3101 起**，整段避开 3000/3001 这类常被其它开发服务占用的端口。
 
-### 方式三：本地运行 + Redis
+### 方式三：Windows 一键启动（3 后端 + LB，各一个窗口）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start.ps1
+```
+
+或者：
+
+```bash
+npm run start:all
+```
+
+脚本会打开 4 个独立窗口（3 台后端 + LB），自动等待就绪后打印地址。常用参数：
+
+```powershell
+.\start.ps1 -DelayMs 50                    # 后端模拟 50ms 延迟
+.\start.ps1 -Count 4 -BasePort 3201        # 4 台后端，端口从 3201 起
+.\start.ps1 -LbPort 8180 -AdminPort 8181   # 换 LB 端口
+.\start.ps1 -NoWait                        # 启动后不等待回车
+```
+
+启动前会检查 `node_modules` 和端口占用；端口冲突时直接给出提示，不会启动到一半失败。
+
+### 方式四：本地运行 + Redis
 
 ```bash
 docker run -d --name lb-redis -p 6379:6379 redis:7-alpine
