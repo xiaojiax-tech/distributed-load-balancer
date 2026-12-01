@@ -163,6 +163,26 @@
   .toast.out { opacity: 0; transform: translateY(6px); transition: .28s; }
   @keyframes slide { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
+  .backend-tag { font-family: var(--mono); font-size: 11px; padding: 2px 7px; border-radius: 6px; }
+  .backend-tag.c0 { color: #93c5fd; background: rgba(59, 130, 246, 0.16); }
+  .backend-tag.c1 { color: #6ee7a0; background: rgba(34, 197, 94, 0.16); }
+  .backend-tag.c2 { color: #c4b5fd; background: rgba(139, 92, 246, 0.18); }
+  .backend-tag.c3 { color: #fcd34d; background: rgba(245, 158, 11, 0.16); }
+  .backend-tag.c4 { color: #67e8f9; background: rgba(6, 182, 212, 0.16); }
+  .backend-tag.c5 { color: #f9a8d4; background: rgba(236, 72, 153, 0.16); }
+  .backend-tag.c6 { color: var(--muted); background: rgba(255, 255, 255, 0.06); }
+
+  tbody tr.flash-down { animation: flashDown 1.1s ease-out 2; }
+  tbody tr.flash-up { animation: flashUp 1.1s ease-out 2; }
+  @keyframes flashDown {
+    0% { background: rgba(239, 68, 68, 0.3); }
+    100% { background: transparent; }
+  }
+  @keyframes flashUp {
+    0% { background: rgba(34, 197, 94, 0.26); }
+    100% { background: transparent; }
+  }
+
   @media (max-width: 900px) {
     .grid2, .charts { grid-template-columns: 1fr; }
   }
@@ -180,6 +200,7 @@
     </div>
     <div class="spacer"></div>
     <div class="badge"><span class="dot" id="conn"></span><span id="connText">连接中…</span></div>
+    <div class="badge">更新 <b id="lastUpdate">—</b></div>
     <div class="badge">运行 <b id="uptime">—</b></div>
     <div class="badge">模式 <b id="mode">—</b></div>
     <label class="badge" style="cursor:pointer">
@@ -193,7 +214,7 @@
     <div class="card kpi warn"><div class="label">P95 延迟</div><div class="value"><span id="p95">—</span><small>ms</small></div><div class="foot">全部请求</div></div>
     <div class="card kpi"><div class="label">活跃连接</div><div class="value" id="conns">—</div><div class="foot">代理层实时</div></div>
     <div class="card kpi"><div class="label">总请求</div><div class="value" id="total">—</div><div class="foot">启动至今</div></div>
-    <div class="card kpi bad"><div class="label">错误率</div><div class="value" id="errRate">—</div><div class="foot" id="errCount">—</div></div>
+    <div class="card kpi" id="errKpi"><div class="label">错误率</div><div class="value" id="errRate">—</div><div class="foot" id="errCount">—</div></div>
   </section>
 
   <section class="charts" style="margin-bottom:12px">
@@ -288,7 +309,15 @@
 (function () {
   'use strict';
 
-  var state = { history: [], maxPoints: 60, paused: false, cfg: null, busy: false };
+  var state = {
+    history: [],
+    maxPoints: 60,
+    paused: false,
+    cfg: null,
+    busy: false,
+    prevHealthy: {},
+    flash: {}
+  };
 
   function $(id) { return document.getElementById(id); }
 
@@ -460,8 +489,22 @@
     setText('p95', s.p95LatencyMs.toFixed(1));
     setText('conns', String(s.activeConnections));
     setText('total', String(s.totalRequests));
-    setText('errRate', s.errorRate.toFixed(2) + '%');
+
+    var rate = s.errorRate;
+    setText('errRate', rate.toFixed(2) + '%');
     setText('errCount', s.totalErrors + ' 个错误');
+
+    var kpi = $('errKpi');
+    kpi.classList.remove('ok', 'warn', 'bad');
+    kpi.classList.add(rate >= 20 ? 'bad' : rate >= 5 ? 'warn' : 'ok');
+  }
+
+  /** 同一个后端在日志里始终用同一种颜色，轮询分布一眼可见。 */
+  function backendTagClass(id) {
+    if (!id) return 'c6';
+    var hash = 0;
+    for (var i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+    return 'c' + (hash % 6);
   }
 
   function renderConfig(cfg) {
@@ -484,8 +527,17 @@
     var active = document.activeElement;
     if (active && active.getAttribute && active.getAttribute('data-role') === 'weight') return;
 
+    var now = Date.now();
     var healthy = 0;
-    for (var i = 0; i < list.length; i++) if (list[i].healthy) healthy++;
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (item.healthy) healthy++;
+      var previous = state.prevHealthy[item.id];
+      if (previous !== undefined && previous !== item.healthy) {
+        state.flash[item.id] = { kind: item.healthy ? 'up' : 'down', until: now + 2200 };
+      }
+      state.prevHealthy[item.id] = item.healthy;
+    }
     setText('backendCount', healthy + '/' + list.length + ' 健康');
 
     var tbody = $('backends');
@@ -498,7 +550,9 @@
       var err = b.lastError && !b.healthy
         ? '<span class="err-hint" title="' + esc(b.lastError) + '">!</span>'
         : '';
-      return '<tr>' +
+      var flash = state.flash[b.id];
+      var flashClass = flash && now < flash.until ? ' class="flash-' + flash.kind + '"' : '';
+      return '<tr' + flashClass + '>' +
         '<td class="mono">' + esc(b.id) + '</td>' +
         '<td class="mono muted ellipsis" title="' + esc(b.url) + '">' + esc(b.url) + '</td>' +
         '<td><span class="pill ' + (b.healthy ? 'ok' : 'bad') + '">' + (b.healthy ? 'HEALTHY' : 'DOWN') + '</span>' + err + '</td>' +
@@ -521,11 +575,14 @@
     tbody.innerHTML = list.map(function (l) {
       var cls = l.status >= 500 ? 'bad' : (l.status >= 400 ? 'warn' : 'ok');
       var time = new Date(l.ts).toLocaleTimeString('zh-CN', { hour12: false });
+      var tag = l.backendId
+        ? '<span class="backend-tag ' + backendTagClass(l.backendId) + '">' + esc(l.backendId) + '</span>'
+        : '<span class="muted">—</span>';
       return '<tr>' +
         '<td class="muted">' + time + '</td>' +
         '<td class="mono">' + esc(l.method) + '</td>' +
         '<td class="mono ellipsis" title="' + esc(l.path) + '">' + esc(l.path) + '</td>' +
-        '<td class="mono">' + esc(l.backendId || '—') + '</td>' +
+        '<td>' + tag + '</td>' +
         '<td><span class="status ' + cls + '">' + l.status + '</span></td>' +
         '<td class="num">' + l.latencyMs + ' ms</td>' +
         '</tr>';
@@ -538,30 +595,28 @@
     if (state.paused || state.busy) return;
     state.busy = true;
     try {
-      var results = await Promise.allSettled([
-        api('/admin/stats'),
-        api('/admin/backends'),
-        api('/admin/logs?limit=40'),
-        api('/admin/config')
-      ]);
-
-      var ok = false;
-      for (var i = 0; i < results.length; i++) if (results[i].status === 'fulfilled') ok = true;
-      setOnline(ok);
-
-      if (results[0].status === 'fulfilled') {
-        renderStats(results[0].value);
-        state.history.push({
-          qps: results[0].value.qps,
-          avg: results[0].value.avgLatencyMs,
-          p95: results[0].value.p95LatencyMs
-        });
-        if (state.history.length > state.maxPoints) state.history.shift();
-        drawCharts();
+      // 一次往返拿全量数据，取代原来的 4 个并行请求。
+      var data;
+      try {
+        data = await api('/admin/dashboard?logs=40');
+      } catch (err) {
+        setOnline(false);
+        return;
       }
-      if (results[1].status === 'fulfilled') renderBackends(results[1].value);
-      if (results[2].status === 'fulfilled') renderLogs(results[2].value);
-      if (results[3].status === 'fulfilled') renderConfig(results[3].value);
+
+      setOnline(true);
+      renderStats(data.stats);
+      state.history.push({
+        qps: data.stats.qps,
+        avg: data.stats.avgLatencyMs,
+        p95: data.stats.p95LatencyMs
+      });
+      if (state.history.length > state.maxPoints) state.history.shift();
+      drawCharts();
+      renderBackends(data.backends);
+      renderLogs(data.logs);
+      renderConfig(data.config);
+      setText('lastUpdate', new Date().toLocaleTimeString('zh-CN', { hour12: false }));
     } finally {
       state.busy = false;
     }

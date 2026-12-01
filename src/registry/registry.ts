@@ -7,10 +7,18 @@ export class Registry {
   private readonly backends = new Map<string, Backend>();
   private readonly listeners = new Set<Listener>();
 
+  /**
+   * 健康列表缓存。getHealthy() 在每个请求上都会被调用，
+   * 每次都 spread + filter 会产生两个临时数组，属于高频分配点。
+   * 只在增删后端 / 健康状态变化时失效重建。
+   */
+  private healthyCache: Backend[] | null = null;
+
   /** 返回 false 表示 id 已存在（未做任何修改）。 */
   add(cfg: BackendConfig): boolean {
     if (this.backends.has(cfg.id)) return false;
     this.backends.set(cfg.id, createBackend(cfg));
+    this.healthyCache = null;
     this.emit({ type: 'added', backend: cfg });
     return true;
   }
@@ -26,6 +34,7 @@ export class Registry {
 
   remove(id: string): boolean {
     if (!this.backends.delete(id)) return false;
+    this.healthyCache = null;
     this.emit({ type: 'removed', backendId: id });
     return true;
   }
@@ -39,7 +48,9 @@ export class Registry {
   }
 
   getHealthy(): Backend[] {
-    return this.getAll().filter((b) => b.healthy);
+    if (this.healthyCache) return this.healthyCache;
+    this.healthyCache = this.getAll().filter((b) => b.healthy);
+    return this.healthyCache;
   }
 
   setHealth(id: string, healthy: boolean): boolean {
@@ -51,6 +62,7 @@ export class Registry {
       backend.consecutiveFailures = 0;
       backend.lastError = null;
     }
+    this.healthyCache = null;
     this.emit({ type: 'health', backendId: id, healthy });
     return true;
   }

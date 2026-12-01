@@ -7,6 +7,7 @@ import type { Registry } from '../registry/registry.js';
 import type { Balancer } from '../balancer/index.js';
 import { parseCookies, SESSION_COOKIE, type StickySession } from '../session/sticky.js';
 import type { Metrics } from '../metrics/collector.js';
+import type { ProxyAgents } from './agents.js';
 
 const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const MAX_PATH_LENGTH = 300;
@@ -23,6 +24,8 @@ export interface ProxyDeps {
   stickyTtlMs: number;
   metrics: Metrics;
   proxy: ProxyInstance;
+  /** 复用到后端的 keep-alive 连接池。 */
+  agents: ProxyAgents;
   proxyTimeoutMs: number;
   maxRetries: number;
   healthPath: string;
@@ -144,6 +147,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, deps: ProxyDeps
         target: target.url,
         changeOrigin: true,
         xfwd: true,
+        agent: deps.agents.for(target.url),
         proxyTimeout: deps.proxyTimeoutMs,
       },
       (err) => {
@@ -157,7 +161,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, deps: ProxyDeps
     deps.registry.markError(target.id);
     // 快速失败：不等健康检查，立刻把它摘掉，后续请求立刻换台。
     deps.registry.setHealth(target.id, false);
-    console.error(`[proxy] ${target.id} failed: ${err.message}`);
+    console.error(`[proxy] ${target.id} failed: ${describeError(err)}`);
 
     if (res.headersSent || res.writableEnded) {
       res.destroy();
@@ -228,13 +232,13 @@ function handleUpgrade(
     req,
     socket,
     head,
-    { target: backend.url, changeOrigin: true, xfwd: true },
+    { target: backend.url, changeOrigin: true, xfwd: true, agent: deps.agents.for(backend.url) },
     (err) => {
       release();
       deps.registry.markError(backend.id);
       deps.registry.setHealth(backend.id, false);
       deps.metrics.recordError();
-      console.error(`[proxy:ws] ${backend.id} failed: ${err.message}`);
+      console.error(`[proxy:ws] ${backend.id} failed: ${describeError(err)}`);
       socket.destroy();
     },
   );
@@ -243,4 +247,11 @@ function handleUpgrade(
 function isLbHealth(path: string, healthPath: string): boolean {
   const pathname = path.split('?')[0];
   return pathname === healthPath || pathname === '/__lb_health';
+}
+
+/** socket 被对端直接关闭时 err.message 可能是空串，退回到 code。 */
+function describeError(err: Error): string {
+  if (err.message) return err.message;
+  const code = (err as NodeJS.ErrnoException).code;
+  return code ? String(code) : 'unknown error';
 }

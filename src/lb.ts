@@ -8,6 +8,7 @@ import { HealthChecker } from './health/checker.js';
 import { StickySession } from './session/sticky.js';
 import { Metrics } from './metrics/collector.js';
 import { createProxyServer } from './proxy/server.js';
+import { createProxyAgents } from './proxy/agents.js';
 import { createAdminServer } from './admin/server.js';
 
 async function main(): Promise<void> {
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
     path: config.HEALTH_PATH,
   });
 
+  const agents = createProxyAgents(config.PROXY_MAX_SOCKETS);
   const proxyInstance = httpProxy.createProxyServer({
     xfwd: true,
     proxyTimeout: config.PROXY_TIMEOUT_MS,
@@ -71,6 +73,7 @@ async function main(): Promise<void> {
     stickyTtlMs: config.STICKY_TTL_MS,
     metrics,
     proxy: proxyInstance,
+    agents,
     proxyTimeoutMs: config.PROXY_TIMEOUT_MS,
     maxRetries: config.MAX_RETRIES,
     healthPath: config.HEALTH_PATH,
@@ -119,16 +122,31 @@ async function main(): Promise<void> {
     console.log(`[${config.LB_ID}] ${signal} received, shutting down...`);
 
     health.stop();
-    const force = setTimeout(() => process.exit(1), 5000);
-    force.unref();
 
-    await Promise.allSettled([
-      new Promise<void>((resolve) => proxyServer.close(() => resolve())),
-      admin.close(),
-      redis ? redis.close() : Promise.resolve(),
-    ]);
+    // 1. 停止接收新连接，并关掉空闲的 keep-alive 连接（否则 close 会一直等它们）。
+    const drained = new Promise<void>((resolve) => {
+      proxyServer.close(() => resolve());
+      proxyServer.closeIdleConnections();
+    });
 
-    clearTimeout(force);
+    // 2. 等在途请求结束，最多 5 秒。
+    const outcome = await new Promise<'drained' | 'timeout'>((resolve) => {
+      const timer = setTimeout(() => resolve('timeout'), 5000);
+      timer.unref();
+      void drained.then(() => {
+        clearTimeout(timer);
+        resolve('drained');
+      });
+    });
+    if (outcome === 'timeout') {
+      console.warn(
+        `[${config.LB_ID}] drain timeout, ${metrics.getActiveConnections()} request(s) still in flight`,
+      );
+    }
+
+    await Promise.allSettled([admin.close(), redis ? redis.close() : Promise.resolve()]);
+    agents.destroy();
+
     console.log(`[${config.LB_ID}] bye`);
     process.exit(0);
   };

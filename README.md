@@ -96,6 +96,7 @@ npm run dev:lb
 | `HEALTH_FAILURE_THRESHOLD` | `3` | 连续失败多少次摘除 |
 | `HEALTH_SUCCESS_THRESHOLD` | `2` | 连续成功多少次恢复 |
 | `PROXY_TIMEOUT_MS` | `10000` | 转发超时 |
+| `PROXY_MAX_SOCKETS` | `256` | 复用到后端的 keep-alive 连接上限 |
 | `MAX_RETRIES` | `1` | 幂等请求的失败重试次数 |
 | `REQUEST_LOG_SIZE` | `100` | 控制台保留的请求日志条数 |
 
@@ -113,18 +114,20 @@ BACKENDS=http://localhost:3101#3,http://localhost:3102,http://localhost:3103
 
 打开 `http://localhost:8081/`：
 
-- **顶部指标**：QPS、平均延迟、P95、活跃连接、总请求、错误率
+- **顶部指标**：QPS、平均延迟、P95、活跃连接、总请求、错误率（>5% 变黄，>20% 变红）
 - **曲线**：QPS 与延迟的实时走势（客户端保留最近 60 个采样点）
-- **后端表格**：健康状态、权重（可直接改）、活跃连接、累计请求/错误、最近探测时间、移除
+- **后端表格**：健康状态、权重（可直接改）、活跃连接、累计请求/错误、最近探测时间、移除；健康状态翻转时整行闪烁
 - **控制面板**：切换算法、开关会话粘性、一键发 10/50/100 个真实请求
-- **最近请求**：时间、方法、路径、命中的后端、状态码、耗时
+- **最近请求**：时间、方法、路径、命中的后端（按后端固定配色）、状态码、耗时
+- 每秒只发 **1 个** `GET /admin/dashboard` 请求拿全量数据，取代早期的 4 个并行请求
 
 ## 管理 API
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/admin/stats` | QPS、平均延迟、P95、请求数、错误数、错误率 |
-| GET | `/admin/logs?limit=50` | 最近的请求日志 |
+| GET | `/admin/dashboard?logs=40` | 控制台专用聚合接口：一次返回 stats + backends + config + logs |
+| GET | `/admin/logs?limit=50&since=<seq>` | 最近的请求日志；带 `since` 时只返回更新的条目 |
 | GET | `/admin/backends` | 后端列表及健康状态 |
 | POST | `/admin/backends` | 新增后端 `{ "url": "...", "weight": 2 }` |
 | PATCH | `/admin/backends/:id` | 修改权重 `{ "weight": 3 }` |
@@ -164,13 +167,60 @@ for i in $(seq 1 5); do curl -b cookies.txt http://localhost:8080/; echo; done
 curl -s http://localhost:8080/fail
 ```
 
-## 压测与实验数据
+## 性能
+
+### 实测对比
+
+同一台机器（Windows / Node 24 / 本机回环），后端 `SIMULATED_DELAY_MS=0`，20000 个请求、100 并发：
+
+| 指标 | 优化前 | 优化后 | 变化 |
+|---|---|---|---|
+| QPS | 917.3 | **3253.0** | **3.5×** |
+| 平均延迟 | 108.86 ms | **30.69 ms** | −72% |
+| P50 | 107.14 ms | 29.70 ms | −72% |
+| P95 | 137.63 ms | **36.96 ms** | −73% |
+| P99 | 152.18 ms | 44.89 ms | −70% |
+| 错误数 | 1 | 0 | — |
+| 直连后端（参照） | 6704 QPS | 6821 QPS | 基本不变 |
+
+### 改了什么
+
+1. **后端连接复用（收益最大）**
+   `http-proxy` 内部是 `outgoing.agent = options.agent || false`，agent 为 `false` 时**每个转发请求都新建一条 TCP 连接**并带上 `Connection: close`。现在显式传入 `http.Agent` / `https.Agent`（`keepAlive: true`，上限由 `PROXY_MAX_SOCKETS` 控制），连接数从"每请求一条"变成"固定连接池"。
+
+2. **延迟统计换成固定桶直方图**
+   原来用数组保存 2 万个样本，装满之后**每个请求**都要 `splice(0, 1)` 把 2 万个元素整体前移，是真正的 CPU 热点。现在插入 O(1)、P95 查询只遍历 1001 个桶，精度 ±1ms；并每分钟把计数衰减一半，让 P95 反映近期流量。
+
+3. **健康列表缓存**
+   `Registry.getHealthy()` 原来在每个请求上都会 `spread + filter` 生成两个临时数组，改为在增删后端 / 健康状态变化时失效重建。
+
+4. **控制台聚合接口**
+   原来每秒 4 个请求（stats / backends / logs / config），合并成 1 个 `GET /admin/dashboard`。
+
+5. **Redis 写入批处理**
+   同一轮健康检查产生的多条状态变化合并成一次 `pipeline`，并对同一后端的重复变化去重。
+
+6. **优雅退出等在途请求**
+   `SIGINT` 后先停止接收新连接、关掉空闲 keep-alive 连接，再等 `activeConnections` 归零（最多 5 秒）。实测：第 3.38 秒收到信号，在途的 5 秒慢请求仍然返回 200，第 7.30 秒进程退出。
+
+## 压测
+
+自带零依赖压测脚本，不需要装 `hey` / `wrk`：
 
 ```bash
-# 安装 hey（macOS: brew install hey / Go: go install github.com/rakyll/hey@latest）
-hey -n 5000 -c 50 http://localhost:8080/
+node scripts/bench.mjs                          # 5000 请求 / 50 并发
+node scripts/bench.mjs -n 20000 -c 100          # 更接近上面那组数据
+node scripts/bench.mjs -u http://localhost:3101/  # 直连某台后端做对照
+```
 
-# 依次切换三种算法，各跑一次，记录控制台上的 QPS / 平均延迟 / P95
+输出 QPS、平均延迟、P50/P95/P99 和状态码分布。
+
+做算法对比时，先切换算法再跑：
+
+```bash
+curl -X POST http://localhost:8081/admin/algorithm \
+  -H 'content-type: application/json' -d '{"algorithm":"weighted"}'
+node scripts/bench.mjs -n 20000 -c 100
 ```
 
 建议每组跑 3 次取中位数，把结果整理成对比表或柱状图写进报告。
@@ -183,11 +233,14 @@ src/
   health/          主动健康检查
   registry/        后端注册表 + Redis 同步
   session/         Cookie 解析与会话粘性签名
-  metrics/         QPS / 延迟 / 错误率 / 请求日志
-  proxy/           基于 http-proxy 的代理服务（含 WebSocket）
+  metrics/         QPS / 延迟直方图 / 错误率 / 请求日志
+  proxy/           基于 http-proxy 的代理服务（含 WebSocket、keep-alive 连接池）
   admin/           管理 REST API + 控制台静态页
   lb.ts            LB 入口（组装 + 优雅退出）
   backend-server.ts 用于测试的简易后端（支持 /fail、/slow、随机错误）
+scripts/
+  dev-backends.mjs 一键启动多个测试后端
+  bench.mjs        零依赖压测脚本
 dashboard/
   index.html       单文件控制台（无构建步骤）
 ```
@@ -199,6 +252,7 @@ dashboard/
 - **粘性 Cookie 使用 HMAC 签名**防篡改，密钥在所有 LB 之间共享，因此跨实例粘性成立。
 - **代理失败即摘除**：转发报错会立刻把后端标记为不健康，不等健康检查，牺牲一点准确性换取故障转移速度。
 - **只对幂等请求重试**（GET/HEAD/OPTIONS），避免 POST 被重复执行。
+- **延迟分位数用直方图近似**（1ms 一桶），换来 O(1) 写入；报告里的 P95 与 `hey` / `bench.mjs` 客户端数字会有几十毫秒差异，因为服务端不包含客户端排队时间。
 - 管理端没有鉴权，只适合内网演示；生产环境应加认证和限流。
 
 ## 常见问题

@@ -26,6 +26,10 @@ export class RedisSync {
   private lastErrorLog = 0;
   private unsubscribe: (() => void) | null = null;
 
+  /** 待写入的本地变更，用于把同一轮的多条事件合并成一次 pipeline。 */
+  private pending: RegistryEvent[] = [];
+  private flushScheduled = false;
+
   constructor(
     url: string,
     private readonly registry: Registry,
@@ -85,7 +89,7 @@ export class RedisSync {
 
     this.unsubscribe = this.registry.onEvent((event) => {
       if (this.applyingRemote) return;
-      void this.publish(event).catch(() => undefined);
+      this.queue(event);
     });
   }
 
@@ -114,36 +118,70 @@ export class RedisSync {
     }
   }
 
-  private async publish(event: RegistryEvent): Promise<void> {
-    switch (event.type) {
-      case 'health':
-        await this.store.hset(KEY_HEALTH, event.backendId, JSON.stringify({ healthy: event.healthy }));
-        break;
-      case 'added':
-        await this.store.hset(KEY_BACKENDS, event.backend.id, JSON.stringify(event.backend));
-        break;
-      case 'removed':
-        await this.store.hdel(KEY_BACKENDS, event.backendId);
-        await this.store.hdel(KEY_HEALTH, event.backendId);
-        break;
-      case 'weight': {
-        const backend = this.registry.get(event.backendId);
-        if (backend) {
-          await this.store.hset(
-            KEY_BACKENDS,
-            backend.id,
-            JSON.stringify({ id: backend.id, url: backend.url, weight: backend.weight }),
+  private queue(event: RegistryEvent): void {
+    this.pending.push(event);
+    if (this.flushScheduled) return;
+    this.flushScheduled = true;
+    // 让同一轮健康检查产生的多条事件落在同一个 tick，合并写入。
+    setImmediate(() => void this.flush().catch(() => undefined));
+  }
+
+  private async flush(): Promise<void> {
+    this.flushScheduled = false;
+    const events = this.pending;
+    this.pending = [];
+    if (events.length === 0) return;
+
+    // 同一后端在批内多次变化时只保留最后一次。
+    const deduped = new Map<string, RegistryEvent>();
+    for (const event of events) {
+      const id = event.type === 'added' ? event.backend.id : event.backendId;
+      deduped.set(`${event.type}:${id}`, event);
+    }
+
+    const storePipeline = this.store.pipeline();
+    for (const event of deduped.values()) {
+      switch (event.type) {
+        case 'health':
+          storePipeline.hset(
+            KEY_HEALTH,
+            event.backendId,
+            JSON.stringify({ healthy: event.healthy }),
           );
+          break;
+        case 'added':
+          storePipeline.hset(KEY_BACKENDS, event.backend.id, JSON.stringify(event.backend));
+          break;
+        case 'removed':
+          storePipeline.hdel(KEY_BACKENDS, event.backendId);
+          storePipeline.hdel(KEY_HEALTH, event.backendId);
+          break;
+        case 'weight': {
+          const backend = this.registry.get(event.backendId);
+          if (backend) {
+            storePipeline.hset(
+              KEY_BACKENDS,
+              backend.id,
+              JSON.stringify({ id: backend.id, url: backend.url, weight: backend.weight }),
+            );
+          }
+          break;
         }
-        break;
       }
     }
-    await this.pub.publish(CHANNEL, JSON.stringify(event));
+    await storePipeline.exec();
+
+    const pubPipeline = this.pub.pipeline();
+    for (const event of deduped.values()) {
+      pubPipeline.publish(CHANNEL, JSON.stringify(event));
+    }
+    await pubPipeline.exec();
   }
 
   async close(): Promise<void> {
     this.unsubscribe?.();
     this.unsubscribe = null;
+    await this.flush().catch(() => undefined);
     await Promise.allSettled([this.pub.quit(), this.sub.quit(), this.store.quit()]);
   }
 

@@ -79,15 +79,7 @@ export async function createAdminServer(deps: AdminDeps): Promise<FastifyInstanc
     return reply.code(status).send({ error: fastifyError.message ?? 'Internal Server Error' });
   });
 
-  app.get('/admin/stats', async () => deps.metrics.snapshot());
-
-  app.get('/admin/logs', async (req) => {
-    const { limit } = req.query as { limit?: string };
-    const parsed = Number(limit ?? 50);
-    return deps.metrics.getLogs(Number.isFinite(parsed) ? parsed : 50);
-  });
-
-  app.get('/admin/backends', async () =>
+  const listBackends = () =>
     deps.registry.getAll().map((backend) => ({
       id: backend.id,
       url: backend.url,
@@ -100,8 +92,51 @@ export async function createAdminServer(deps: AdminDeps): Promise<FastifyInstanc
       lastError: backend.lastError,
       requests: backend.requests,
       errors: backend.errors,
-    })),
-  );
+    }));
+
+  const configPayload = () => ({
+    lbId: deps.lbId,
+    lbPort: deps.lbPort,
+    adminPort: deps.adminPort,
+    startedAt: deps.startedAt,
+    algorithm: deps.getAlgorithm(),
+    sticky: deps.getSticky(),
+    redis: deps.redisEnabled,
+    healthPath: deps.healthPath,
+    backends: deps.registry.getAll().length,
+    healthyBackends: deps.registry.getHealthy().length,
+    node: process.version,
+  });
+
+  app.get('/admin/stats', async () => deps.metrics.snapshot());
+
+  /**
+   * 控制台一次轮询就能拿到全部数据，避免每秒 4 个往返。
+   */
+  app.get('/admin/dashboard', async (req) => {
+    const { logs } = req.query as { logs?: string };
+    const parsed = Number(logs ?? 40);
+    const limit = Number.isFinite(parsed) ? Math.max(1, Math.min(200, parsed)) : 40;
+
+    return {
+      stats: deps.metrics.snapshot(),
+      backends: listBackends(),
+      config: configPayload(),
+      logs: deps.metrics.getLogs(limit),
+      seq: deps.metrics.getSeq(),
+      serverTime: Date.now(),
+    };
+  });
+
+  app.get('/admin/logs', async (req) => {
+    const { limit, since } = req.query as { limit?: string; since?: string };
+    const parsedLimit = Number(limit ?? 50);
+    const safeLimit = Number.isFinite(parsedLimit) ? parsedLimit : 50;
+    const parsedSince = Number(since ?? 0);
+    return deps.metrics.getLogsSince(Number.isFinite(parsedSince) ? parsedSince : 0, safeLimit);
+  });
+
+  app.get('/admin/backends', async () => listBackends());
 
   app.post('/admin/backends', async (req, reply) => {
     const parsed = backendSchema.safeParse(req.body);
@@ -158,19 +193,7 @@ export async function createAdminServer(deps: AdminDeps): Promise<FastifyInstanc
     return { ok: true, sticky: parsed.data.sticky };
   });
 
-  app.get('/admin/config', async () => ({
-    lbId: deps.lbId,
-    lbPort: deps.lbPort,
-    adminPort: deps.adminPort,
-    startedAt: deps.startedAt,
-    algorithm: deps.getAlgorithm(),
-    sticky: deps.getSticky(),
-    redis: deps.redisEnabled,
-    healthPath: deps.healthPath,
-    backends: deps.registry.getAll().length,
-    healthyBackends: deps.registry.getHealthy().length,
-    node: process.version,
-  }));
+  app.get('/admin/config', async () => configPayload());
 
   // 从 LB 自己的代理端口发真实请求，方便演示“一键造流量”。
   app.post('/admin/test', async (req, reply) => {
