@@ -53,11 +53,15 @@ async function main(): Promise<void> {
     failureThreshold: config.HEALTH_FAILURE_THRESHOLD,
     successThreshold: config.HEALTH_SUCCESS_THRESHOLD,
     path: config.HEALTH_PATH,
+    jitterMs: config.HEALTH_JITTER_MS,
   });
 
   const agents = createProxyAgents(config.PROXY_MAX_SOCKETS);
+  // 静态选项上提到这里：http-proxy 每个请求都会 extend 一次全局 options，
+  // 放在这里可以让每次调用只合并 { target, agent }。
   const proxyInstance = httpProxy.createProxyServer({
     xfwd: true,
+    changeOrigin: true,
     proxyTimeout: config.PROXY_TIMEOUT_MS,
   });
   // http-proxy 在没有业务监听器时会直接 throw，必须挂一个。
@@ -74,7 +78,6 @@ async function main(): Promise<void> {
     metrics,
     proxy: proxyInstance,
     agents,
-    proxyTimeoutMs: config.PROXY_TIMEOUT_MS,
     maxRetries: config.MAX_RETRIES,
     healthPath: config.HEALTH_PATH,
   });

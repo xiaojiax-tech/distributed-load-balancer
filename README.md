@@ -95,6 +95,7 @@ npm run dev:lb
 | `HEALTH_TIMEOUT_MS` | `1000` | 单次探测超时 |
 | `HEALTH_FAILURE_THRESHOLD` | `3` | 连续失败多少次摘除 |
 | `HEALTH_SUCCESS_THRESHOLD` | `2` | 连续成功多少次恢复 |
+| `HEALTH_JITTER_MS` | `200` | 每台后端探测前的随机等待上限 |
 | `PROXY_TIMEOUT_MS` | `10000` | 转发超时 |
 | `PROXY_MAX_SOCKETS` | `256` | 复用到后端的 keep-alive 连接上限 |
 | `MAX_RETRIES` | `1` | 幂等请求的失败重试次数 |
@@ -175,13 +176,15 @@ curl -s http://localhost:8080/fail
 
 | 指标 | 优化前 | 优化后 | 变化 |
 |---|---|---|---|
-| QPS | 917.3 | **3253.0** | **3.5×** |
-| 平均延迟 | 108.86 ms | **30.69 ms** | −72% |
-| P50 | 107.14 ms | 29.70 ms | −72% |
-| P95 | 137.63 ms | **36.96 ms** | −73% |
-| P99 | 152.18 ms | 44.89 ms | −70% |
+| QPS | 917.3 | **4108.0** | **4.5×** |
+| 平均延迟 | 108.86 ms | **24.30 ms** | −78% |
+| P50 | 107.14 ms | 23.95 ms | −78% |
+| P95 | 137.63 ms | **29.47 ms** | −79% |
+| P99 | 152.18 ms | **33.04 ms** | −78% |
 | 错误数 | 1 | 0 | — |
-| 直连后端（参照） | 6704 QPS | 6821 QPS | 基本不变 |
+| 直连后端（参照） | 6704 QPS | 6965 QPS | 基本不变 |
+
+> 优化后数据取连续 3 轮中的中位轮：3932 / 4108 / 4120 QPS，P99 分别为 36.10 / 33.04 / 35.04 ms。
 
 ### 改了什么
 
@@ -202,6 +205,18 @@ curl -s http://localhost:8080/fail
 
 6. **优雅退出等在途请求**
    `SIGINT` 后先停止接收新连接、关掉空闲 keep-alive 连接，再等 `activeConnections` 归零（最多 5 秒）。实测：第 3.38 秒收到信号，在途的 5 秒慢请求仍然返回 200，第 7.30 秒进程退出。
+
+7. **转发路径上的小热点清理**
+   - 粘性关闭时完全不解析 `Cookie` 头，省掉每请求的 `split` + `decodeURIComponent`；
+   - Request 日志改成固定长度环形数组，写入 O(1)，不再像 `unshift` 那样整体搬移；
+   - 后端 URL 预解析一次并以对象形式传给 `http-proxy`，跳过它内部每请求一次的 legacy `url.parse`；
+   - `changeOrigin` / `xfwd` / `proxyTimeout` 上提到 `createProxyServer()`，每次调用只合并 `{ target, agent }`。
+
+8. **健康检查抖动**
+   每台后端探测前随机等待 `0~HEALTH_JITTER_MS`（默认 200ms），避免一轮内同时打出去，也避免多实例长期同步。实测三台 `lastCheckedAt` 的差值从几毫秒变成 120ms 以上。
+
+9. **连接计数监听收敛**
+   每个请求只挂一次 `close` / `finish` 监听，重试时只切换当前后端，`decConn` 保证恰好执行一次。
 
 ## 压测
 

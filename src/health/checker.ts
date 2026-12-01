@@ -7,6 +7,8 @@ export interface HealthOpts {
   failureThreshold: number;
   successThreshold: number;
   path: string;
+  /** 每个后端探测前随机等待 0~jitterMs，避免一轮内同时打出去。 */
+  jitterMs: number;
 }
 
 /**
@@ -49,7 +51,16 @@ export class HealthChecker {
 
   private async checkAll(): Promise<void> {
     const backends = this.registry.getAll();
-    await Promise.all(backends.map((backend) => this.checkOne(backend)));
+    await Promise.all(
+      backends.map(async (backend) => {
+        // 每轮、每台都重新随机：既打散同一轮内的并发，也避免多实例长期同步。
+        if (this.opts.jitterMs > 0) {
+          await delay(Math.random() * this.opts.jitterMs);
+          if (this.stopped) return;
+        }
+        await this.checkOne(backend);
+      }),
+    );
   }
 
   private async checkOne(backend: Backend): Promise<void> {
@@ -94,4 +105,10 @@ export class HealthChecker {
       this.registry.setHealth(backend.id, false);
     }
   }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }

@@ -20,6 +20,7 @@ const schema = z.object({
   HEALTH_TIMEOUT_MS: z.coerce.number().int().positive().default(1000),
   HEALTH_FAILURE_THRESHOLD: z.coerce.number().int().min(1).default(3),
   HEALTH_SUCCESS_THRESHOLD: z.coerce.number().int().min(1).default(2),
+  HEALTH_JITTER_MS: z.coerce.number().int().min(0).max(5000).default(200),
   PROXY_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
   PROXY_MAX_SOCKETS: z.coerce.number().int().positive().max(10_000).default(256),
   MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(1),
@@ -43,6 +44,7 @@ export interface Config {
   HEALTH_TIMEOUT_MS: number;
   HEALTH_FAILURE_THRESHOLD: number;
   HEALTH_SUCCESS_THRESHOLD: number;
+  HEALTH_JITTER_MS: number;
   PROXY_TIMEOUT_MS: number;
   PROXY_MAX_SOCKETS: number;
   MAX_RETRIES: number;
@@ -68,6 +70,7 @@ export const config: Config = {
   HEALTH_TIMEOUT_MS: env.HEALTH_TIMEOUT_MS,
   HEALTH_FAILURE_THRESHOLD: env.HEALTH_FAILURE_THRESHOLD,
   HEALTH_SUCCESS_THRESHOLD: env.HEALTH_SUCCESS_THRESHOLD,
+  HEALTH_JITTER_MS: env.HEALTH_JITTER_MS,
   PROXY_TIMEOUT_MS: env.PROXY_TIMEOUT_MS,
   PROXY_MAX_SOCKETS: env.PROXY_MAX_SOCKETS,
   MAX_RETRIES: env.MAX_RETRIES,

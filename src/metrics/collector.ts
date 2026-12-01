@@ -40,11 +40,17 @@ export class Metrics {
   private lastQps = 0;
 
   private logSeq = 0;
-  private readonly logs: RequestLogEntry[] = [];
+  /** 固定长度环形数组：写入 O(1)，不再用 unshift 的整体搬移。 */
+  private readonly logs: Array<RequestLogEntry | undefined>;
+  /** 下一个写入位置。 */
+  private logCursor = 0;
+  /** 当前有效条目数（未写满时小于 maxLogs）。 */
+  private logCount = 0;
   private readonly maxLogs: number;
 
   constructor(maxLogs = 100) {
-    this.maxLogs = maxLogs;
+    this.maxLogs = Math.max(0, maxLogs);
+    this.logs = new Array(this.maxLogs);
   }
 
   recordRequest(): void {
@@ -78,21 +84,42 @@ export class Metrics {
 
   log(entry: Omit<RequestLogEntry, 'id' | 'ts'>): void {
     if (this.maxLogs <= 0) return;
-    this.logs.unshift({ id: ++this.logSeq, ts: Date.now(), ...entry });
-    if (this.logs.length > this.maxLogs) this.logs.length = this.maxLogs;
+
+    this.logs[this.logCursor] = { id: ++this.logSeq, ts: Date.now(), ...entry };
+    this.logCursor = (this.logCursor + 1) % this.maxLogs;
+    if (this.logCount < this.maxLogs) this.logCount++;
   }
 
+  /** 最新在前。 */
   getLogs(limit = 50): RequestLogEntry[] {
-    return this.logs.slice(0, Math.max(1, Math.min(limit, this.maxLogs)));
+    if (this.logCount === 0) return [];
+
+    const max = Math.max(1, Math.min(limit, this.maxLogs));
+    const result: RequestLogEntry[] = [];
+    for (let i = 1; i <= max && i <= this.logCount; i++) {
+      const entry = this.logs[(this.logCursor - i + this.maxLogs) % this.maxLogs];
+      if (entry) result.push(entry);
+    }
+    return result;
   }
 
-  /** 只返回 id 大于 since 的日志，供前端做增量追加。 */
+  /** 只返回 id 大于 since 的日志（最新在前），供前端做增量追加。 */
   getLogsSince(since: number, limit = 50): RequestLogEntry[] {
-    if (!Number.isFinite(since) || since <= 0) return this.getLogs(limit);
-    const result: RequestLogEntry[] = [];
+    if (this.logCount === 0) return [];
+
     const max = Math.max(1, Math.min(limit, this.maxLogs));
-    for (const entry of this.logs) {
-      if (entry.id <= since) break;
+    const oldestId = this.logCount < this.maxLogs ? 1 : this.logSeq - this.maxLogs + 1;
+
+    // since 比环形缓冲区里最旧的还小，说明日志已被覆盖：按“全部”处理，
+    // 否则会一路读到越界，看起来像 bug。
+    let cursor = Number.isFinite(since) && since > 0 ? since : 0;
+    if (cursor < oldestId - 1) cursor = oldestId - 1;
+
+    const result: RequestLogEntry[] = [];
+    for (let i = 1; i <= this.logCount; i++) {
+      const entry = this.logs[(this.logCursor - i + this.maxLogs) % this.maxLogs];
+      if (!entry) break;
+      if (entry.id <= cursor) break;
       result.push(entry);
       if (result.length >= max) break;
     }

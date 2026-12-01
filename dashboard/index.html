@@ -68,6 +68,17 @@
   .kpi.warn .value { color: #fbbf24; }
   .kpi.bad .value { color: #f87171; }
 
+  .perf { padding: 14px 16px; }
+  .perf-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+  .perf-head h2 { margin: 0; font-size: 12px; }
+  .perf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+  .perf-item { background: rgba(0, 0, 0, 0.22); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; }
+  .perf-item .k { color: var(--muted); font-size: 11px; }
+  .perf-item .v { font-family: var(--mono); font-size: 15px; margin-top: 3px; color: var(--muted); }
+  .perf-item .v b { color: #6ee7a0; font-size: 17px; }
+  .perf-item .v small { font-size: 11px; color: var(--muted); }
+  .perf-item .x { margin-left: 6px; font-size: 10px; color: #0b1120; background: #6ee7a0; border-radius: 999px; padding: 1px 6px; font-weight: 700; }
+
   .grid2 { display: grid; grid-template-columns: 1.15fr .85fr; gap: 12px; margin-bottom: 12px; }
   .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .chart-box { padding: 12px 14px 8px; }
@@ -234,6 +245,20 @@
     </div>
   </section>
 
+  <section class="card perf" style="margin-bottom:12px">
+    <div class="perf-head">
+      <h2>优化前后对比</h2>
+      <span class="muted" style="font-size:11px">本机实测参考值 · 20000 请求 / 100 并发 · <code>npm run bench</code></span>
+    </div>
+    <div class="perf-grid">
+      <div class="perf-item"><div class="k">QPS</div><div class="v">917 → <b>4108</b><span class="x">4.5×</span></div></div>
+      <div class="perf-item"><div class="k">平均延迟</div><div class="v">108.9 → <b>24.3</b> <small>ms</small></div></div>
+      <div class="perf-item"><div class="k">P95 延迟</div><div class="v">137.6 → <b>29.5</b> <small>ms</small></div></div>
+      <div class="perf-item"><div class="k">P99 延迟</div><div class="v">152.2 → <b>33.0</b> <small>ms</small></div></div>
+      <div class="perf-item"><div class="k">直连后端（参照）</div><div class="v"><b>6965</b> <small>QPS</small></div></div>
+    </div>
+  </section>
+
   <section class="grid2">
     <div class="card">
       <h2>后端节点 <span class="right" id="backendCount">—</span></h2>
@@ -309,6 +334,8 @@
 (function () {
   'use strict';
 
+  var ALGO_LABEL = { 'round-robin': 'RR', 'least-connections': 'LC', 'weighted': 'WTD' };
+
   var state = {
     history: [],
     maxPoints: 60,
@@ -316,7 +343,8 @@
     cfg: null,
     busy: false,
     prevHealthy: {},
-    flash: {}
+    flash: {},
+    markers: []
   };
 
   function $(id) { return document.getElementById(id); }
@@ -402,7 +430,7 @@
     return { ctx: ctx, w: w, h: h };
   }
 
-  function drawSeries(canvas, series) {
+  function drawSeries(canvas, series, markers) {
     var fit = fitCanvas(canvas);
     var ctx = fit.ctx, w = fit.w, h = fit.h;
     ctx.clearRect(0, 0, w, h);
@@ -465,6 +493,40 @@
       ctx.lineJoin = 'round';
       ctx.stroke();
     }
+
+    // 算法切换标注：用 ts 定位而不是下标，history 滚动后位置依然正确。
+    if (markers && markers.length > 0 && state.history.length > 0) {
+      var baseOffset = state.maxPoints - state.history.length;
+
+      for (var mi = 0; mi < markers.length; mi++) {
+        var marker = markers[mi];
+        var at = -1;
+        for (var hi = 0; hi < state.history.length; hi++) {
+          if (state.history[hi].ts >= marker.ts) { at = hi; break; }
+        }
+        if (at < 0) continue;
+
+        var mx = pad.l + (baseOffset + at) * step;
+
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(148,163,184,0.55)';
+        ctx.beginPath();
+        ctx.moveTo(mx, pad.t);
+        ctx.lineTo(mx, pad.t + ih);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = 'rgba(226,232,240,0.92)';
+        ctx.font = '10px ui-monospace, Menlo, monospace';
+        var text = ALGO_LABEL[marker.algorithm] || marker.algorithm;
+        var textWidth = ctx.measureText(text).width;
+        var lx = Math.min(Math.max(mx - textWidth / 2, pad.l), w - pad.r - textWidth);
+        ctx.fillText(text, lx, pad.t + 5);
+        ctx.restore();
+      }
+    }
   }
 
   function drawCharts() {
@@ -474,11 +536,11 @@
       avg.push(state.history[i].avg);
       p95.push(state.history[i].p95);
     }
-    drawSeries($('chartQps'), [{ values: qps, color: '#5b8cff', fill: 'rgba(91,140,255,0.32)' }]);
+    drawSeries($('chartQps'), [{ values: qps, color: '#5b8cff', fill: 'rgba(91,140,255,0.32)' }], state.markers);
     drawSeries($('chartLatency'), [
       { values: avg, color: '#22c55e', fill: 'rgba(34,197,94,0.26)' },
       { values: p95, color: '#f59e0b', fill: 'rgba(245,158,11,0.16)' }
-    ]);
+    ], state.markers);
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -508,7 +570,15 @@
   }
 
   function renderConfig(cfg) {
+    var previous = state.cfg;
     state.cfg = cfg;
+
+    // 每次算法切换打一个标注（首次加载不打，否则曲线最左端会多一条线）。
+    if (previous && previous.algorithm !== cfg.algorithm) {
+      state.markers.push({ ts: Date.now(), algorithm: cfg.algorithm });
+      if (state.markers.length > 30) state.markers.shift();
+    }
+
     setText('lbId', cfg.lbId);
     setText('mode', cfg.redis ? 'Redis 同步' : '纯内存');
     setText('healthPath', cfg.healthPath);
@@ -607,15 +677,25 @@
       setOnline(true);
       renderStats(data.stats);
       state.history.push({
+        ts: Date.now(),
         qps: data.stats.qps,
         avg: data.stats.avgLatencyMs,
         p95: data.stats.p95LatencyMs
       });
       if (state.history.length > state.maxPoints) state.history.shift();
+
+      // 丢掉已经滚出窗口的算法标注。
+      var firstTs = state.history.length > 0 ? state.history[0].ts : 0;
+      state.markers = state.markers.filter(function (marker) {
+        return marker.ts >= firstTs;
+      });
+
+      // 先同步算法状态，这样切换标注能和这一帧的曲线一起画出来。
+      renderConfig(data.config);
+
       drawCharts();
       renderBackends(data.backends);
       renderLogs(data.logs);
-      renderConfig(data.config);
       setText('lastUpdate', new Date().toLocaleTimeString('zh-CN', { hour12: false }));
     } finally {
       state.busy = false;

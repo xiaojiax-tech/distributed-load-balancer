@@ -1,6 +1,7 @@
 import http from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
+import { parse as parseUrl, type Url } from 'node:url';
 import httpProxy from 'http-proxy';
 import type { Backend } from '../types/index.js';
 import type { Registry } from '../registry/registry.js';
@@ -11,6 +12,23 @@ import type { ProxyAgents } from './agents.js';
 
 const IDEMPOTENT_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const MAX_PATH_LENGTH = 300;
+
+/**
+ * 后端 URL 在运行期基本不变，预解析一次即可。
+ * http-proxy 在拿到字符串 target 时，每个请求都会跑一次 legacy `url.parse`；
+ * 传 `url.parse` 的结果进去可以完全跳过这一步，行为与它内部完全一致。
+ */
+const targetCache = new Map<string, Url>();
+
+function parseTarget(url: string): Url {
+  const cached = targetCache.get(url);
+  if (cached) return cached;
+
+  const parsed = parseUrl(url);
+  if (targetCache.size > 1000) targetCache.clear();
+  targetCache.set(url, parsed);
+  return parsed;
+}
 
 type ProxyInstance = ReturnType<typeof httpProxy.createProxyServer>;
 
@@ -26,7 +44,6 @@ export interface ProxyDeps {
   proxy: ProxyInstance;
   /** 复用到后端的 keep-alive 连接池。 */
   agents: ProxyAgents;
-  proxyTimeoutMs: number;
   maxRetries: number;
   healthPath: string;
 }
@@ -93,8 +110,8 @@ async function handle(req: IncomingMessage, res: ServerResponse, deps: ProxyDeps
   res.once('close', () => finalize(res.statusCode || 499));
 
   const sticky = deps.sticky();
-  const cookies = parseCookies(req.headers.cookie);
-  const rawCookie = cookies[SESSION_COOKIE];
+  // 粘性关闭时完全不解析 Cookie 头，省掉每请求的 split + decode。
+  const rawCookie = sticky ? parseCookies(req.headers.cookie)[SESSION_COOKIE] : undefined;
 
   const first = selectBackend(deps, sticky, rawCookie);
   if (!first) {
@@ -107,11 +124,27 @@ async function handle(req: IncomingMessage, res: ServerResponse, deps: ProxyDeps
   const tried = new Set<string>();
   let attempt = 0;
 
+  /**
+   * 每个请求只挂一次 close/finish 监听：重试时只切换 currentBackend，
+   * 不再叠加监听，也保证 decConn 最多执行一次。
+   */
+  let currentBackend: Backend | null = null;
+  const release = (): void => {
+    if (!currentBackend) return;
+    // 顺序不能反：先 dec 再置空，否则重试时 dec 的是 null。
+    deps.registry.decConn(currentBackend.id);
+    currentBackend = null;
+  };
+  res.once('close', release);
+  res.once('finish', release);
+
   function sendTo(target: Backend): void {
+    release(); // 先 dec 掉上一台，首次调用是空操作
     selected = target;
     tried.add(target.id);
     attempt++;
 
+    currentBackend = target;
     deps.registry.markRequest(target.id);
     deps.registry.incConn(target.id);
 
@@ -131,24 +164,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, deps: ProxyDeps
       }
     }
 
-    let released = false;
-    const release = (): void => {
-      if (released) return;
-      released = true;
-      deps.registry.decConn(target.id);
-    };
-    res.once('close', release);
-    res.once('finish', release);
-
     deps.proxy.web(
       req,
       res,
       {
-        target: target.url,
-        changeOrigin: true,
-        xfwd: true,
+        target: parseTarget(target.url),
         agent: deps.agents.for(target.url),
-        proxyTimeout: deps.proxyTimeoutMs,
       },
       (err) => {
         release();
@@ -208,8 +229,9 @@ function handleUpgrade(
   head: Buffer,
   deps: ProxyDeps,
 ): void {
-  const cookies = parseCookies(req.headers.cookie);
-  const backend = selectBackend(deps, deps.sticky(), cookies[SESSION_COOKIE]);
+  const sticky = deps.sticky();
+  const rawCookie = sticky ? parseCookies(req.headers.cookie)[SESSION_COOKIE] : undefined;
+  const backend = selectBackend(deps, sticky, rawCookie);
 
   if (!backend) {
     socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
@@ -232,7 +254,7 @@ function handleUpgrade(
     req,
     socket,
     head,
-    { target: backend.url, changeOrigin: true, xfwd: true, agent: deps.agents.for(backend.url) },
+    { target: parseTarget(backend.url), agent: deps.agents.for(backend.url) },
     (err) => {
       release();
       deps.registry.markError(backend.id);
