@@ -13,6 +13,13 @@ const DECAY_INTERVAL_MS = 60_000;
 const PERCENTILE_CACHE_MS = 200;
 
 /**
+ * 少于该样本数时不计算 P95 / P99。
+ * 只有 10 个请求时，1 个 1000ms 的慢请求就会让 P95 直接等于 1000ms，
+ * 既误导用户，也会把控制台图表的 Y 轴顶满。
+ */
+const MIN_PERCENTILE_SAMPLES = 50;
+
+/**
  * 指标采集。
  *
  * 关键点：
@@ -32,7 +39,11 @@ export class Metrics {
   private latencyCount = 0;
   private decayedAt = Date.now();
 
-  private percentileCache: { avg: number; p95: number } | null = null;
+  private percentileCache: {
+    avg: number;
+    p95: number | null;
+    p99: number | null;
+  } | null = null;
   private percentileCachedAt = 0;
 
   private windowStart = Date.now();
@@ -142,7 +153,7 @@ export class Metrics {
     const now = Date.now();
     const elapsed = Math.max(0.001, (now - this.windowStart) / 1000);
     const qps = this.windowRequests > 0 ? this.windowRequests / elapsed : this.lastQps;
-    const { avg, p95 } = this.percentiles(now);
+    const { avg, p95, p99 } = this.percentiles(now);
 
     return {
       totalRequests: this.totalRequests,
@@ -150,32 +161,53 @@ export class Metrics {
       activeConnections: this.activeConnections,
       qps: round(qps),
       avgLatencyMs: round(avg),
-      p95LatencyMs: round(p95),
+      p95LatencyMs: p95 === null ? null : round(p95),
+      p99LatencyMs: p99 === null ? null : round(p99),
       errorRate: this.totalRequests > 0 ? round((this.totalErrors / this.totalRequests) * 100) : 0,
       windowStart: this.windowStart,
     };
   }
 
-  private percentiles(now: number): { avg: number; p95: number } {
-    if (this.latencyCount === 0) return { avg: 0, p95: 0 };
+  private percentiles(now: number): {
+    avg: number;
+    p95: number | null;
+    p99: number | null;
+  } {
+    if (this.latencyCount === 0) return { avg: 0, p95: null, p99: null };
+
+    const avg = this.latencySum / this.latencyCount;
+
+    // 低样本量保护：平均延迟仍然有意义，分位数则先不给。
+    if (this.latencyCount < MIN_PERCENTILE_SAMPLES) {
+      return { avg, p95: null, p99: null };
+    }
 
     if (this.percentileCache && now - this.percentileCachedAt < PERCENTILE_CACHE_MS) {
       return this.percentileCache;
     }
 
-    const target = Math.ceil(this.latencyCount * 0.95);
+    const p95Target = Math.ceil(this.latencyCount * 0.95);
+    const p99Target = Math.ceil(this.latencyCount * 0.99);
+
     let cumulative = 0;
     let p95 = MAX_LATENCY_MS;
+    let p99 = MAX_LATENCY_MS;
+    let found95 = false;
 
+    // 一次遍历同时定位 P95 和 P99。
     for (let bucket = 0; bucket < BUCKET_COUNT; bucket++) {
       cumulative += this.histogram[bucket];
-      if (cumulative >= target) {
+      if (!found95 && cumulative >= p95Target) {
         p95 = bucket;
+        found95 = true;
+      }
+      if (cumulative >= p99Target) {
+        p99 = bucket;
         break;
       }
     }
 
-    const result = { avg: this.latencySum / this.latencyCount, p95 };
+    const result = { avg, p95, p99 };
     this.percentileCache = result;
     this.percentileCachedAt = now;
     return result;

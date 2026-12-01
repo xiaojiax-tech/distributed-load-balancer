@@ -32,7 +32,9 @@ export interface MetricsSnapshot {
   activeConnections: number;
   qps: number;
   avgLatencyMs: number;
-  p95LatencyMs: number;
+  /** 样本不足时返回 null（前端显示 `-`），避免 1 个慢请求直接把 P95 顶到 1000ms。 */
+  p95LatencyMs: number | null;
+  p99LatencyMs: number | null;
   errorRate: number;
   windowStart: number;
 }

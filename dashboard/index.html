@@ -222,7 +222,8 @@
   <section class="kpis">
     <div class="card kpi accent"><div class="label">QPS</div><div class="value" id="qps">—</div><div class="foot">最近 5s 窗口</div></div>
     <div class="card kpi ok"><div class="label">平均延迟</div><div class="value"><span id="avg">—</span><small>ms</small></div><div class="foot">全部请求</div></div>
-    <div class="card kpi warn"><div class="label">P95 延迟</div><div class="value"><span id="p95">—</span><small>ms</small></div><div class="foot">全部请求</div></div>
+    <div class="card kpi warn"><div class="label">P95 延迟</div><div class="value"><span id="p95">—</span><small>ms</small></div><div class="foot" id="p95Foot">全部请求</div></div>
+    <div class="card kpi"><div class="label">P99 延迟</div><div class="value"><span id="p99">—</span><small>ms</small></div><div class="foot" id="p99Foot">全部请求</div></div>
     <div class="card kpi"><div class="label">活跃连接</div><div class="value" id="conns">—</div><div class="foot">代理层实时</div></div>
     <div class="card kpi"><div class="label">总请求</div><div class="value" id="total">—</div><div class="foot">启动至今</div></div>
     <div class="card kpi" id="errKpi"><div class="label">错误率</div><div class="value" id="errRate">—</div><div class="foot" id="errCount">—</div></div>
@@ -430,7 +431,8 @@
     return { ctx: ctx, w: w, h: h };
   }
 
-  function drawSeries(canvas, series, markers) {
+  function drawSeries(canvas, series, markers, opts) {
+    opts = opts || {};
     var fit = fitCanvas(canvas);
     var ctx = fit.ctx, w = fit.w, h = fit.h;
     ctx.clearRect(0, 0, w, h);
@@ -439,10 +441,39 @@
     var iw = Math.max(1, w - pad.l - pad.r);
     var ih = Math.max(1, h - pad.t - pad.b);
 
+    // 只统计有效数值：P95 样本不足时是 null，必须跳过，
+    // 否则 Math.max 会把整张图的 Y 轴算成 NaN。
     var all = [];
-    for (var s = 0; s < series.length; s++) all = all.concat(series[s].values);
-    var rawMax = Math.max.apply(null, [1].concat(all));
-    var max = rawMax * 1.2;
+    for (var s = 0; s < series.length; s++) {
+      var values = series[s].values;
+      for (var vi = 0; vi < values.length; vi++) {
+        var value = values[vi];
+        if (typeof value === 'number' && isFinite(value) && value >= 0) all.push(value);
+      }
+    }
+
+    var rawMax = all.length > 0 ? Math.max.apply(null, all) : 1;
+    if (rawMax <= 0) rawMax = 1;
+
+    // 单点极值保护：用 p90 当作“正常极值”，最大值超过它 5 倍时截断 Y 轴，
+    // 避免一个 1000ms 的异常点把 15ms 的曲线压成底部一条直线。
+    var axisMax = rawMax * 1.15;
+    if (all.length >= 5) {
+      var sorted = all.slice().sort(function (a, b) { return a - b; });
+      var p90 = sorted[Math.floor((sorted.length - 1) * 0.9)];
+      if (p90 > 0 && rawMax > p90 * 5) axisMax = p90 * 5;
+    }
+
+    // QPS 轴强制整数刻度：先按 4 格向上取整，刻度就一定是整数。
+    if (opts.intTicks) axisMax = Math.max(1, Math.ceil(axisMax / 4)) * 4;
+
+    // 统计有多少个点被截断，图上给出提示。
+    var clipped = 0;
+    if (axisMax < rawMax) {
+      for (var ci = 0; ci < all.length; ci++) if (all[ci] > axisMax) clipped++;
+    }
+
+    var max = axisMax;
 
     ctx.font = '10px ui-monospace, Menlo, monospace';
     ctx.textBaseline = 'middle';
@@ -457,7 +488,11 @@
 
       ctx.fillStyle = 'rgba(142,162,192,0.75)';
       var label = max * (1 - i / 4);
-      ctx.fillText(label >= 100 ? label.toFixed(0) : label.toFixed(1), 4, gy);
+      ctx.fillText(
+        opts.intTicks ? String(Math.round(label)) : (label >= 100 ? label.toFixed(0) : label.toFixed(1)),
+        4,
+        gy
+      );
     }
 
     var step = iw / Math.max(1, state.maxPoints - 1);
@@ -475,23 +510,42 @@
       grad.addColorStop(0, item.fill);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
 
-      ctx.beginPath();
-      ctx.moveTo(x(0), pad.t + ih);
-      for (var a = 0; a < n; a++) ctx.lineTo(x(a), y(item.values[a]));
-      ctx.lineTo(x(n - 1), pad.t + ih);
-      ctx.closePath();
+      // 面积：遇到 null 就断开，按连续段分别填充。
       ctx.fillStyle = grad;
-      ctx.fill();
+      var seg = [];
+      for (var f = 0; f <= n; f++) {
+        var fv = f < n ? item.values[f] : null;
+        if (typeof fv === 'number' && isFinite(fv) && fv >= 0) { seg.push(f); continue; }
+        if (seg.length > 1) {
+          ctx.beginPath();
+          ctx.moveTo(x(seg[0]), pad.t + ih);
+          for (var q = 0; q < seg.length; q++) ctx.lineTo(x(seg[q]), y(item.values[seg[q]]));
+          ctx.lineTo(x(seg[seg.length - 1]), pad.t + ih);
+          ctx.closePath();
+          ctx.fill();
+        }
+        seg = [];
+      }
 
+      // 折线：同样跳过 null，宁可留空也不要画到 0。
       ctx.beginPath();
+      var started = false;
       for (var b = 0; b < n; b++) {
-        if (b === 0) ctx.moveTo(x(b), y(item.values[b]));
-        else ctx.lineTo(x(b), y(item.values[b]));
+        var bv = item.values[b];
+        if (typeof bv !== 'number' || !isFinite(bv) || bv < 0) { started = false; continue; }
+        if (!started) { ctx.moveTo(x(b), y(bv)); started = true; }
+        else ctx.lineTo(x(b), y(bv));
       }
       ctx.strokeStyle = item.color;
       ctx.lineWidth = 2;
       ctx.lineJoin = 'round';
       ctx.stroke();
+    }
+
+    if (clipped > 0) {
+      ctx.fillStyle = 'rgba(245,158,11,0.95)';
+      var hint = '↑ 超出上限（' + clipped + ' 点）';
+      ctx.fillText(hint, w - pad.r - ctx.measureText(hint).width, pad.t + 5);
     }
 
     // 算法切换标注：用 ts 定位而不是下标，history 滚动后位置依然正确。
@@ -536,7 +590,7 @@
       avg.push(state.history[i].avg);
       p95.push(state.history[i].p95);
     }
-    drawSeries($('chartQps'), [{ values: qps, color: '#5b8cff', fill: 'rgba(91,140,255,0.32)' }], state.markers);
+    drawSeries($('chartQps'), [{ values: qps, color: '#5b8cff', fill: 'rgba(91,140,255,0.32)' }], state.markers, { intTicks: true });
     drawSeries($('chartLatency'), [
       { values: avg, color: '#22c55e', fill: 'rgba(34,197,94,0.26)' },
       { values: p95, color: '#f59e0b', fill: 'rgba(245,158,11,0.16)' }
@@ -545,12 +599,23 @@
 
   /* ---------------- 渲染 ---------------- */
 
+  /** P95 / P99 样本不足时后端返回 null，这里统一显示 `-`。 */
+  function fmtPercentile(value) {
+    return typeof value === 'number' && isFinite(value) && value >= 0 ? value.toFixed(1) : '-';
+  }
+
   function renderStats(s) {
     setText('qps', s.qps.toFixed(1));
-    setText('avg', s.avgLatencyMs.toFixed(1));
-    setText('p95', s.p95LatencyMs.toFixed(1));
+    setText('avg', typeof s.avgLatencyMs === 'number' ? s.avgLatencyMs.toFixed(1) : '-');
+    setText('p95', fmtPercentile(s.p95LatencyMs));
+    setText('p99', fmtPercentile(s.p99LatencyMs));
     setText('conns', String(s.activeConnections));
     setText('total', String(s.totalRequests));
+
+    // 分位数样本不足时在卡片脚注里说明原因，避免把 `-` 当成故障。
+    var insufficient = fmtPercentile(s.p95LatencyMs) === '-';
+    setText('p95Foot', insufficient ? '样本不足，暂不统计' : '最近样本');
+    setText('p99Foot', fmtPercentile(s.p99LatencyMs) === '-' ? '样本不足，暂不统计' : '最近样本');
 
     var rate = s.errorRate;
     setText('errRate', rate.toFixed(2) + '%');
