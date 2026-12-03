@@ -98,6 +98,7 @@
   }
   .seg button:hover { color: var(--text); background: rgba(255,255,255,.05); }
   .seg button.active { background: var(--accent); color: #fff; box-shadow: 0 3px 12px rgba(91,140,255,.35); }
+  .seg.lang button { padding: 4px 9px; font-size: 11.5px; }
 
   .switch { position: relative; width: 42px; height: 24px; flex: none; }
   .switch input { opacity: 0; width: 0; height: 0; }
@@ -206,37 +207,41 @@
       <div class="logo">LB</div>
       <div>
         <h1>Distributed Load Balancer</h1>
-        <div class="sub">实时控制台 · <span id="lbId">lb-1</span></div>
+        <div class="sub"><span data-i18n="header.sub">实时控制台</span> · <span id="lbId">lb-1</span></div>
       </div>
     </div>
     <div class="spacer"></div>
-    <div class="badge"><span class="dot" id="conn"></span><span id="connText">连接中…</span></div>
-    <div class="badge">更新 <b id="lastUpdate">—</b></div>
-    <div class="badge">运行 <b id="uptime">—</b></div>
-    <div class="badge">模式 <b id="mode">—</b></div>
+    <div class="badge"><span class="dot" id="conn"></span><span id="connText" data-i18n="net.connecting">连接中…</span></div>
+    <div class="badge"><span data-i18n="header.updated">更新</span> <b id="lastUpdate">—</b></div>
+    <div class="badge"><span data-i18n="header.uptime">运行</span> <b id="uptime">—</b></div>
+    <div class="badge"><span data-i18n="header.mode">模式</span> <b id="mode">—</b></div>
+    <div class="seg lang" role="group" aria-label="Language / 语言">
+      <button type="button" data-lang="zh">中文</button>
+      <button type="button" data-lang="en">EN</button>
+    </div>
     <label class="badge" style="cursor:pointer">
-      <input type="checkbox" id="pause" style="accent-color:#5b8cff" /> 暂停刷新
+      <input type="checkbox" id="pause" style="accent-color:#5b8cff" /> <span data-i18n="header.pause">暂停刷新</span>
     </label>
   </header>
 
   <section class="kpis">
-    <div class="card kpi accent"><div class="label">QPS</div><div class="value" id="qps">—</div><div class="foot">最近 5s 窗口</div></div>
-    <div class="card kpi ok"><div class="label">平均延迟</div><div class="value"><span id="avg">—</span><small>ms</small></div><div class="foot">全部请求</div></div>
-    <div class="card kpi warn"><div class="label">P95 延迟</div><div class="value"><span id="p95">—</span><small>ms</small></div><div class="foot" id="p95Foot">全部请求</div></div>
-    <div class="card kpi"><div class="label">P99 延迟</div><div class="value"><span id="p99">—</span><small>ms</small></div><div class="foot" id="p99Foot">全部请求</div></div>
-    <div class="card kpi"><div class="label">活跃连接</div><div class="value" id="conns">—</div><div class="foot">代理层实时</div></div>
-    <div class="card kpi"><div class="label">总请求</div><div class="value" id="total">—</div><div class="foot">启动至今</div></div>
-    <div class="card kpi" id="errKpi"><div class="label">错误率</div><div class="value" id="errRate">—</div><div class="foot" id="errCount">—</div></div>
+    <div class="card kpi accent"><div class="label">QPS</div><div class="value" id="qps">—</div><div class="foot" data-i18n="foot.qpsWindow">最近 5s 窗口</div></div>
+    <div class="card kpi ok"><div class="label" data-i18n="kpi.avg">平均延迟</div><div class="value"><span id="avg">—</span><small>ms</small></div><div class="foot" data-i18n="foot.all">全部请求</div></div>
+    <div class="card kpi warn"><div class="label" data-i18n="kpi.p95">P95 延迟</div><div class="value"><span id="p95">—</span><small>ms</small></div><div class="foot" id="p95Foot" data-i18n="foot.all">全部请求</div></div>
+    <div class="card kpi"><div class="label" data-i18n="kpi.p99">P99 延迟</div><div class="value"><span id="p99">—</span><small>ms</small></div><div class="foot" id="p99Foot" data-i18n="foot.all">全部请求</div></div>
+    <div class="card kpi"><div class="label" data-i18n="kpi.conns">活跃连接</div><div class="value" id="conns">—</div><div class="foot" data-i18n="foot.live">代理层实时</div></div>
+    <div class="card kpi"><div class="label" data-i18n="kpi.total">总请求</div><div class="value" id="total">—</div><div class="foot" data-i18n="foot.since">启动至今</div></div>
+    <div class="card kpi" id="errKpi"><div class="label" data-i18n="kpi.errorRate">错误率</div><div class="value" id="errRate">—</div><div class="foot" id="errCount">—</div></div>
   </section>
 
   <section class="charts" style="margin-bottom:12px">
     <div class="card chart-box">
-      <div class="chart-title"><span>QPS 走势</span><span class="legend"><span><i style="background:#5b8cff"></i>QPS</span></span></div>
+      <div class="chart-title"><span data-i18n="chart.qps">QPS 走势</span><span class="legend"><span><i style="background:#5b8cff"></i>QPS</span></span></div>
       <canvas id="chartQps"></canvas>
     </div>
     <div class="card chart-box">
       <div class="chart-title">
-        <span>延迟走势 (ms)</span>
+        <span data-i18n="chart.latency">延迟走势 (ms)</span>
         <span class="legend">
           <span><i style="background:#22c55e"></i>avg</span>
           <span><i style="background:#f59e0b"></i>p95</span>
@@ -248,28 +253,28 @@
 
   <section class="card perf" style="margin-bottom:12px">
     <div class="perf-head">
-      <h2>优化前后对比</h2>
-      <span class="muted" style="font-size:11px">本机实测参考值 · 20000 请求 / 100 并发 · <code>npm run bench</code></span>
+      <h2 data-i18n="perf.title">优化前后对比</h2>
+      <span class="muted" style="font-size:11px" data-i18n="perf.sub">本机实测参考值 · 20000 请求 / 100 并发 · npm run bench</span>
     </div>
     <div class="perf-grid">
       <div class="perf-item"><div class="k">QPS</div><div class="v">917 → <b>4108</b><span class="x">4.5×</span></div></div>
-      <div class="perf-item"><div class="k">平均延迟</div><div class="v">108.9 → <b>24.3</b> <small>ms</small></div></div>
-      <div class="perf-item"><div class="k">P95 延迟</div><div class="v">137.6 → <b>29.5</b> <small>ms</small></div></div>
-      <div class="perf-item"><div class="k">P99 延迟</div><div class="v">152.2 → <b>33.0</b> <small>ms</small></div></div>
-      <div class="perf-item"><div class="k">直连后端（参照）</div><div class="v"><b>6965</b> <small>QPS</small></div></div>
+      <div class="perf-item"><div class="k" data-i18n="kpi.avg">平均延迟</div><div class="v">108.9 → <b>24.3</b> <small>ms</small></div></div>
+      <div class="perf-item"><div class="k" data-i18n="kpi.p95">P95 延迟</div><div class="v">137.6 → <b>29.5</b> <small>ms</small></div></div>
+      <div class="perf-item"><div class="k" data-i18n="kpi.p99">P99 延迟</div><div class="v">152.2 → <b>33.0</b> <small>ms</small></div></div>
+      <div class="perf-item"><div class="k" data-i18n="perf.direct">直连后端（参照）</div><div class="v"><b>6965</b> <small>QPS</small></div></div>
     </div>
   </section>
 
   <section class="grid2">
     <div class="card">
-      <h2>后端节点 <span class="right" id="backendCount">—</span></h2>
+      <h2><span data-i18n="backend.title">后端节点</span> <span class="right" id="backendCount">—</span></h2>
       <div style="overflow-x:auto">
         <table>
           <thead>
             <tr>
-              <th>ID</th><th>URL</th><th>状态</th><th>权重</th>
-              <th style="text-align:right">连接</th><th style="text-align:right">请求</th>
-              <th style="text-align:right">错误</th><th>最近探测</th><th></th>
+              <th>ID</th><th>URL</th><th data-i18n="th.status">状态</th><th data-i18n="th.weight">权重</th>
+              <th style="text-align:right" data-i18n="th.conns">连接</th><th style="text-align:right" data-i18n="th.requests">请求</th>
+              <th style="text-align:right" data-i18n="th.errors">错误</th><th data-i18n="th.lastCheck">最近探测</th><th></th>
             </tr>
           </thead>
           <tbody id="backends"></tbody>
@@ -277,39 +282,39 @@
       </div>
       <form class="add-form" id="addForm">
         <input type="url" id="newUrl" placeholder="http://localhost:3005" required />
-        <input type="number" id="newWeight" value="1" min="0.1" step="0.5" style="width:82px" title="权重" />
-        <button class="btn primary" type="submit">添加后端</button>
+        <input type="number" id="newWeight" value="1" min="0.1" step="0.5" style="width:82px" data-i18n-title="th.weight" title="权重" />
+        <button class="btn primary" type="submit" data-i18n="backend.add">添加后端</button>
       </form>
     </div>
 
     <div class="card">
-      <h2>控制面板</h2>
+      <h2 data-i18n="controls.title">控制面板</h2>
       <div class="controls">
         <div class="row">
-          <span class="label">算法</span>
+          <span class="label" data-i18n="controls.algorithm">算法</span>
           <div class="seg">
-            <button data-algo="round-robin">轮询</button>
-            <button data-algo="least-connections">最少连接</button>
-            <button data-algo="weighted">加权</button>
+            <button data-algo="round-robin" data-i18n="algo.rr">轮询</button>
+            <button data-algo="least-connections" data-i18n="algo.lc">最少连接</button>
+            <button data-algo="weighted" data-i18n="algo.weighted">加权</button>
           </div>
         </div>
         <div class="row">
-          <span class="label">会话粘性</span>
+          <span class="label" data-i18n="controls.sticky">会话粘性</span>
           <label class="switch">
             <input type="checkbox" id="sticky" />
             <span class="track"></span>
           </label>
-          <span class="muted" style="font-size:12px">HMAC 签名 Cookie，同一客户端尽量落同一台</span>
+          <span class="muted" style="font-size:12px" data-i18n="controls.stickyHint">HMAC 签名 Cookie，同一客户端尽量落同一台</span>
         </div>
         <div class="row">
-          <span class="label">造流量</span>
-          <button class="btn" data-test="10">发 10 个请求</button>
-          <button class="btn" data-test="50">发 50 个请求</button>
-          <button class="btn" data-test="100">发 100 个请求</button>
+          <span class="label" data-i18n="controls.traffic">造流量</span>
+          <button class="btn" data-test="10" data-i18n="controls.send10">发 10 个请求</button>
+          <button class="btn" data-test="50" data-i18n="controls.send50">发 50 个请求</button>
+          <button class="btn" data-test="100" data-i18n="controls.send100">发 100 个请求</button>
         </div>
         <div class="meta">
-          <span>健康检查 <b id="healthPath">/health</b></span>
-          <span>代理端口 <b id="lbPort">—</b></span>
+          <span><span data-i18n="meta.health">健康检查</span> <b id="healthPath">/health</b></span>
+          <span><span data-i18n="meta.lbPort">代理端口</span> <b id="lbPort">—</b></span>
           <span>Node <b id="nodeVer">—</b></span>
         </div>
       </div>
@@ -317,11 +322,11 @@
   </section>
 
   <section class="card" style="margin-top:12px">
-    <h2>最近请求 <span class="right muted" style="font-weight:400">每 1s 刷新</span></h2>
+    <h2><span data-i18n="logs.title">最近请求</span> <span class="right muted" style="font-weight:400" data-i18n="logs.sub">每 1s 刷新</span></h2>
     <div style="overflow-x:auto">
       <table>
         <thead>
-          <tr><th>时间</th><th>方法</th><th>路径</th><th>后端</th><th>状态</th><th style="text-align:right">耗时</th></tr>
+          <tr><th data-i18n="th.time">时间</th><th data-i18n="th.method">方法</th><th data-i18n="th.path">路径</th><th data-i18n="th.backend">后端</th><th data-i18n="th.status">状态</th><th style="text-align:right" data-i18n="th.latency">耗时</th></tr>
         </thead>
         <tbody id="logs"></tbody>
       </table>
@@ -337,6 +342,167 @@
 
   var ALGO_LABEL = { 'round-robin': 'RR', 'least-connections': 'LC', 'weighted': 'WTD' };
 
+  /* ---------------- 中英文文案 ---------------- */
+  // 静态文案走 data-i18n 属性，动态文案走 t()；切换语言后按最近一次数据整体重画。
+  var DICT = {
+    zh: {
+      'app.title': 'Distributed LB · 控制台',
+      'header.sub': '实时控制台',
+      'header.updated': '更新',
+      'header.uptime': '运行',
+      'header.mode': '模式',
+      'header.pause': '暂停刷新',
+      'net.connecting': '连接中…',
+      'net.online': '在线',
+      'net.offline': '离线',
+      'kpi.avg': '平均延迟',
+      'kpi.p95': 'P95 延迟',
+      'kpi.p99': 'P99 延迟',
+      'kpi.conns': '活跃连接',
+      'kpi.total': '总请求',
+      'kpi.errorRate': '错误率',
+      'foot.qpsWindow': '最近 5s 窗口',
+      'foot.all': '全部请求',
+      'foot.live': '代理层实时',
+      'foot.since': '启动至今',
+      'foot.insufficient': '样本不足，暂不统计',
+      'foot.recent': '最近样本',
+      'chart.qps': 'QPS 走势',
+      'chart.latency': '延迟走势 (ms)',
+      'chart.clipped': '↑ 超出上限（{n} 点）',
+      'perf.title': '优化前后对比',
+      'perf.sub': '本机实测参考值 · 20000 请求 / 100 并发 · npm run bench',
+      'perf.direct': '直连后端（参照）',
+      'th.status': '状态',
+      'th.weight': '权重',
+      'th.conns': '连接',
+      'th.requests': '请求',
+      'th.errors': '错误',
+      'th.lastCheck': '最近探测',
+      'th.time': '时间',
+      'th.method': '方法',
+      'th.path': '路径',
+      'th.backend': '后端',
+      'th.latency': '耗时',
+      'backend.title': '后端节点',
+      'backend.add': '添加后端',
+      'backend.empty': '还没有后端，用下面的表单添加一个',
+      'backend.health': '{healthy}/{total} 健康',
+      'backend.remove': '移除',
+      'controls.title': '控制面板',
+      'controls.algorithm': '算法',
+      'controls.sticky': '会话粘性',
+      'controls.stickyHint': 'HMAC 签名 Cookie，同一客户端尽量落同一台',
+      'controls.traffic': '造流量',
+      'controls.send10': '发 10 个请求',
+      'controls.send50': '发 50 个请求',
+      'controls.send100': '发 100 个请求',
+      'algo.rr': '轮询',
+      'algo.lc': '最少连接',
+      'algo.weighted': '加权',
+      'meta.health': '健康检查',
+      'meta.lbPort': '代理端口',
+      'logs.title': '最近请求',
+      'logs.sub': '每 1s 刷新',
+      'logs.empty': '还没有请求，点「发 10 个请求」试试',
+      'err.count': '{n} 个错误',
+      'mode.redis': 'Redis 同步',
+      'mode.memory': '纯内存',
+      'ago.sec': '{n}s 前',
+      'ago.min': '{n}m 前',
+      'toast.algo': '算法已切换：{name}',
+      'toast.stickyOn': '会话粘性已开启',
+      'toast.stickyOff': '会话粘性已关闭',
+      'toast.sent': '发出 {count} 个请求 → {parts}',
+      'toast.noResponse': '无响应',
+      'toast.weightInvalid': '权重必须是正数',
+      'toast.weightSet': '{id} 权重 → {weight}',
+      'toast.removeConfirm': '确定移除后端 {id}？',
+      'toast.removed': '{id} 已移除',
+      'toast.added': '已添加 {url}',
+      'toast.paused': '已暂停自动刷新',
+      'toast.resumed': '已恢复自动刷新'
+    },
+    en: {
+      'app.title': 'Distributed LB · Console',
+      'header.sub': 'Live console',
+      'header.updated': 'Updated',
+      'header.uptime': 'Uptime',
+      'header.mode': 'Mode',
+      'header.pause': 'Pause',
+      'net.connecting': 'Connecting…',
+      'net.online': 'Online',
+      'net.offline': 'Offline',
+      'kpi.avg': 'Avg latency',
+      'kpi.p95': 'P95 latency',
+      'kpi.p99': 'P99 latency',
+      'kpi.conns': 'Active conns',
+      'kpi.total': 'Total requests',
+      'kpi.errorRate': 'Error rate',
+      'foot.qpsWindow': 'Last 5s window',
+      'foot.all': 'All requests',
+      'foot.live': 'Live at proxy',
+      'foot.since': 'Since start',
+      'foot.insufficient': 'Too few samples',
+      'foot.recent': 'Recent samples',
+      'chart.qps': 'QPS trend',
+      'chart.latency': 'Latency (ms)',
+      'chart.clipped': '↑ clipped ({n} pts)',
+      'perf.title': 'Before vs after',
+      'perf.sub': 'Local benchmark · 20k requests / 100 concurrency · npm run bench',
+      'perf.direct': 'Direct backend (ref)',
+      'th.status': 'Status',
+      'th.weight': 'Weight',
+      'th.conns': 'Conns',
+      'th.requests': 'Reqs',
+      'th.errors': 'Errors',
+      'th.lastCheck': 'Last check',
+      'th.time': 'Time',
+      'th.method': 'Method',
+      'th.path': 'Path',
+      'th.backend': 'Backend',
+      'th.latency': 'Latency',
+      'backend.title': 'Backends',
+      'backend.add': 'Add backend',
+      'backend.empty': 'No backends yet — add one below',
+      'backend.health': '{healthy}/{total} healthy',
+      'backend.remove': 'Remove',
+      'controls.title': 'Controls',
+      'controls.algorithm': 'Algorithm',
+      'controls.sticky': 'Sticky sessions',
+      'controls.stickyHint': 'HMAC-signed cookie keeps a client on one backend',
+      'controls.traffic': 'Load test',
+      'controls.send10': 'Send 10',
+      'controls.send50': 'Send 50',
+      'controls.send100': 'Send 100',
+      'algo.rr': 'Round robin',
+      'algo.lc': 'Least conns',
+      'algo.weighted': 'Weighted',
+      'meta.health': 'Health check',
+      'meta.lbPort': 'Proxy port',
+      'logs.title': 'Recent requests',
+      'logs.sub': 'Refreshes every 1s',
+      'logs.empty': 'No requests yet — try “Send 10”',
+      'err.count': '{n} errors',
+      'mode.redis': 'Redis sync',
+      'mode.memory': 'In-memory',
+      'ago.sec': '{n}s ago',
+      'ago.min': '{n}m ago',
+      'toast.algo': 'Algorithm → {name}',
+      'toast.stickyOn': 'Sticky sessions on',
+      'toast.stickyOff': 'Sticky sessions off',
+      'toast.sent': 'Sent {count} requests → {parts}',
+      'toast.noResponse': 'no response',
+      'toast.weightInvalid': 'Weight must be positive',
+      'toast.weightSet': '{id} weight → {weight}',
+      'toast.removeConfirm': 'Remove backend {id}?',
+      'toast.removed': '{id} removed',
+      'toast.added': 'Added {url}',
+      'toast.paused': 'Auto refresh paused',
+      'toast.resumed': 'Auto refresh resumed'
+    }
+  };
+
   var state = {
     history: [],
     maxPoints: 60,
@@ -345,7 +511,10 @@
     busy: false,
     prevHealthy: {},
     flash: {},
-    markers: []
+    markers: [],
+    lang: 'zh',
+    last: null,
+    online: null
   };
 
   function $(id) { return document.getElementById(id); }
@@ -361,11 +530,62 @@
     if (el) el.textContent = text;
   }
 
+  function t(key, vars) {
+    var table = DICT[state.lang] || DICT.zh;
+    var text = table[key] != null ? table[key] : (DICT.zh[key] != null ? DICT.zh[key] : key);
+    if (vars) {
+      text = text.replace(/\{(\w+)\}/g, function (match, name) {
+        return vars[name] != null ? vars[name] : match;
+      });
+    }
+    return text;
+  }
+
+  function timeLocale() {
+    return state.lang === 'zh' ? 'zh-CN' : 'en-GB';
+  }
+
+  /** 切换语言：替换所有静态文案 + 占位符，再用最近一次数据重画，无需等下一轮轮询。 */
+  function applyLang() {
+    document.documentElement.setAttribute('lang', state.lang === 'zh' ? 'zh-CN' : 'en');
+    document.title = t('app.title');
+
+    var nodes = document.querySelectorAll('[data-i18n]');
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].textContent = t(nodes[i].getAttribute('data-i18n'));
+    }
+    var placeholders = document.querySelectorAll('[data-i18n-placeholder]');
+    for (var p = 0; p < placeholders.length; p++) {
+      placeholders[p].setAttribute('placeholder', t(placeholders[p].getAttribute('data-i18n-placeholder')));
+    }
+    var titles = document.querySelectorAll('[data-i18n-title]');
+    for (var q = 0; q < titles.length; q++) {
+      titles[q].setAttribute('title', t(titles[q].getAttribute('data-i18n-title')));
+    }
+    var langButtons = document.querySelectorAll('[data-lang]');
+    for (var b = 0; b < langButtons.length; b++) {
+      langButtons[b].classList.toggle('active', langButtons[b].getAttribute('data-lang') === state.lang);
+    }
+
+    rerender();
+  }
+
+  /** 语言切换后用缓存的数据重画动态部分（数字、状态、表格、图表）。 */
+  function rerender() {
+    if (state.online !== null) setOnline(state.online);
+    if (!state.last) return;
+    if (state.last.stats) renderStats(state.last.stats);
+    if (state.last.config) renderConfig(state.last.config);
+    if (state.last.backends) renderBackends(state.last.backends);
+    if (state.last.logs) renderLogs(state.last.logs);
+    drawCharts();
+  }
+
   function ago(ts) {
     if (!ts) return '—';
     var sec = Math.max(0, Math.round((Date.now() - ts) / 1000));
-    if (sec < 60) return sec + 's 前';
-    return Math.floor(sec / 60) + 'm 前';
+    if (sec < 60) return t('ago.sec', { n: sec });
+    return t('ago.min', { n: Math.floor(sec / 60) });
   }
 
   function formatDuration(totalSec) {
@@ -407,10 +627,11 @@
   }
 
   function setOnline(ok) {
+    state.online = ok;
     var dot = $('conn');
     dot.classList.toggle('on', ok);
     dot.classList.toggle('off', !ok);
-    setText('connText', ok ? '在线' : '离线');
+    setText('connText', t(ok ? 'net.online' : 'net.offline'));
   }
 
   /* ---------------- 图表 ---------------- */
@@ -544,7 +765,7 @@
 
     if (clipped > 0) {
       ctx.fillStyle = 'rgba(245,158,11,0.95)';
-      var hint = '↑ 超出上限（' + clipped + ' 点）';
+      var hint = t('chart.clipped', { n: clipped });
       ctx.fillText(hint, w - pad.r - ctx.measureText(hint).width, pad.t + 5);
     }
 
@@ -614,12 +835,12 @@
 
     // 分位数样本不足时在卡片脚注里说明原因，避免把 `-` 当成故障。
     var insufficient = fmtPercentile(s.p95LatencyMs) === '-';
-    setText('p95Foot', insufficient ? '样本不足，暂不统计' : '最近样本');
-    setText('p99Foot', fmtPercentile(s.p99LatencyMs) === '-' ? '样本不足，暂不统计' : '最近样本');
+    setText('p95Foot', insufficient ? t('foot.insufficient') : t('foot.recent'));
+    setText('p99Foot', fmtPercentile(s.p99LatencyMs) === '-' ? t('foot.insufficient') : t('foot.recent'));
 
     var rate = s.errorRate;
     setText('errRate', rate.toFixed(2) + '%');
-    setText('errCount', s.totalErrors + ' 个错误');
+    setText('errCount', t('err.count', { n: s.totalErrors }));
 
     var kpi = $('errKpi');
     kpi.classList.remove('ok', 'warn', 'bad');
@@ -645,7 +866,7 @@
     }
 
     setText('lbId', cfg.lbId);
-    setText('mode', cfg.redis ? 'Redis 同步' : '纯内存');
+    setText('mode', cfg.redis ? t('mode.redis') : t('mode.memory'));
     setText('healthPath', cfg.healthPath);
     setText('lbPort', String(cfg.lbPort));
     setText('nodeVer', cfg.node);
@@ -673,11 +894,11 @@
       }
       state.prevHealthy[item.id] = item.healthy;
     }
-    setText('backendCount', healthy + '/' + list.length + ' 健康');
+    setText('backendCount', t('backend.health', { healthy: healthy, total: list.length }));
 
     var tbody = $('backends');
     if (list.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="9" class="empty">还没有后端，用下面的表单添加一个</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="empty">' + esc(t('backend.empty')) + '</td></tr>';
       return;
     }
 
@@ -696,7 +917,7 @@
         '<td class="num">' + b.requests + '</td>' +
         '<td class="num">' + b.errors + '</td>' +
         '<td class="muted">' + ago(b.lastCheckedAt) + '</td>' +
-        '<td><button class="btn ghost danger" data-remove="' + esc(b.id) + '">移除</button></td>' +
+        '<td><button class="btn ghost danger" data-remove="' + esc(b.id) + '">' + esc(t('backend.remove')) + '</button></td>' +
         '</tr>';
     }).join('');
   }
@@ -704,12 +925,12 @@
   function renderLogs(list) {
     var tbody = $('logs');
     if (!list || list.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" class="empty">还没有请求，点「发 10 个请求」试试</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="empty">' + esc(t('logs.empty')) + '</td></tr>';
       return;
     }
     tbody.innerHTML = list.map(function (l) {
       var cls = l.status >= 500 ? 'bad' : (l.status >= 400 ? 'warn' : 'ok');
-      var time = new Date(l.ts).toLocaleTimeString('zh-CN', { hour12: false });
+      var time = new Date(l.ts).toLocaleTimeString(timeLocale(), { hour12: false });
       var tag = l.backendId
         ? '<span class="backend-tag ' + backendTagClass(l.backendId) + '">' + esc(l.backendId) + '</span>'
         : '<span class="muted">—</span>';
@@ -740,6 +961,8 @@
       }
 
       setOnline(true);
+      // 缓存一份，语言切换时直接重画，不用等下一轮。
+      state.last = { stats: data.stats, config: data.config, backends: data.backends, logs: data.logs };
       renderStats(data.stats);
       state.history.push({
         ts: Date.now(),
@@ -761,13 +984,23 @@
       drawCharts();
       renderBackends(data.backends);
       renderLogs(data.logs);
-      setText('lastUpdate', new Date().toLocaleTimeString('zh-CN', { hour12: false }));
+      setText('lastUpdate', new Date().toLocaleTimeString(timeLocale(), { hour12: false }));
     } finally {
       state.busy = false;
     }
   }
 
   /* ---------------- 交互 ---------------- */
+
+  document.querySelectorAll('[data-lang]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var lang = btn.getAttribute('data-lang');
+      if (lang === state.lang) return;
+      state.lang = lang;
+      try { localStorage.setItem('lb-lang', lang); } catch (e) { /* 隐私模式下忽略 */ }
+      applyLang();
+    });
+  });
 
   document.querySelectorAll('[data-algo]').forEach(function (btn) {
     btn.addEventListener('click', async function () {
@@ -776,7 +1009,7 @@
           method: 'POST',
           body: JSON.stringify({ algorithm: btn.getAttribute('data-algo') })
         });
-        toast('算法已切换：' + btn.textContent, 'ok');
+        toast(t('toast.algo', { name: btn.textContent }), 'ok');
         await poll();
       } catch (err) { toast(err.message, 'bad'); }
     });
@@ -786,7 +1019,7 @@
     var enabled = event.target.checked;
     try {
       await api('/admin/sticky', { method: 'POST', body: JSON.stringify({ sticky: enabled }) });
-      toast('会话粘性' + (enabled ? '已开启' : '已关闭'), 'ok');
+      toast(t(enabled ? 'toast.stickyOn' : 'toast.stickyOff'), 'ok');
     } catch (err) {
       event.target.checked = !enabled;
       toast(err.message, 'bad');
@@ -802,7 +1035,10 @@
         var parts = Object.keys(res.counts).map(function (key) {
           return key + ' × ' + res.counts[key];
         });
-        toast('发出 ' + count + ' 个请求 → ' + (parts.join('，') || '无响应'), 'ok');
+        toast(t('toast.sent', {
+          count: count,
+          parts: parts.join(state.lang === 'zh' ? '，' : ', ') || t('toast.noResponse')
+        }), 'ok');
         await poll();
       } catch (err) { toast(err.message, 'bad'); }
       finally { btn.disabled = false; }
@@ -814,13 +1050,13 @@
     if (!input) return;
     var id = input.getAttribute('data-id');
     var weight = Number(input.value);
-    if (!isFinite(weight) || weight <= 0) { toast('权重必须是正数', 'bad'); return; }
+    if (!isFinite(weight) || weight <= 0) { toast(t('toast.weightInvalid'), 'bad'); return; }
     try {
       await api('/admin/backends/' + encodeURIComponent(id), {
         method: 'PATCH',
         body: JSON.stringify({ weight: weight })
       });
-      toast(id + ' 权重 → ' + weight, 'ok');
+      toast(t('toast.weightSet', { id: id, weight: weight }), 'ok');
       input.blur();
       await poll();
     } catch (err) { toast(err.message, 'bad'); }
@@ -830,10 +1066,10 @@
     var btn = event.target.closest('button[data-remove]');
     if (!btn) return;
     var id = btn.getAttribute('data-remove');
-    if (!window.confirm('确定移除后端 ' + id + '？')) return;
+    if (!window.confirm(t('toast.removeConfirm', { id: id }))) return;
     try {
       await api('/admin/backends/' + encodeURIComponent(id), { method: 'DELETE' });
-      toast(id + ' 已移除', 'ok');
+      toast(t('toast.removed', { id: id }), 'ok');
       await poll();
     } catch (err) { toast(err.message, 'bad'); }
   });
@@ -845,7 +1081,7 @@
     if (!url) return;
     try {
       await api('/admin/backends', { method: 'POST', body: JSON.stringify({ url: url, weight: weight }) });
-      toast('已添加 ' + url, 'ok');
+      toast(t('toast.added', { url: url }), 'ok');
       $('newUrl').value = '';
       $('newWeight').value = '1';
       await poll();
@@ -854,7 +1090,7 @@
 
   $('pause').addEventListener('change', function (event) {
     state.paused = event.target.checked;
-    toast(state.paused ? '已暂停自动刷新' : '已恢复自动刷新', 'info');
+    toast(t(state.paused ? 'toast.paused' : 'toast.resumed'), 'info');
   });
 
   window.addEventListener('resize', drawCharts);
@@ -864,6 +1100,12 @@
     var sec = Math.max(0, Math.floor((Date.now() - state.cfg.startedAt) / 1000));
     setText('uptime', formatDuration(sec));
   }, 1000);
+
+  try {
+    var savedLang = localStorage.getItem('lb-lang');
+    if (savedLang === 'zh' || savedLang === 'en') state.lang = savedLang;
+  } catch (e) { /* 隐私模式下忽略 */ }
+  applyLang();
 
   poll();
   setInterval(poll, 1000);
