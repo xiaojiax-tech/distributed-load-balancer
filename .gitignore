@@ -25,6 +25,7 @@ coverage/
 .nyc_output/
 
 # ---- 本地运行时产生的文件 ----
+.run/
 cookies.txt
 dump.rdb
 appendonly.aof

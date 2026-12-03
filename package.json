@@ -11,6 +11,7 @@
     "dev:lb": "tsx watch src/lb.ts",
     "start:lb": "tsx src/lb.ts",
     "start:all": "powershell -NoProfile -ExecutionPolicy Bypass -File ./start.ps1",
+    "stop:all": "powershell -NoProfile -ExecutionPolicy Bypass -File ./stop.ps1",
     "dev:backends": "node scripts/dev-backends.mjs",
     "bench": "node scripts/bench.mjs",
     "dev:backend": "tsx watch src/backend-server.ts",

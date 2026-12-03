@@ -92,6 +92,22 @@ npm run start:all
 
 启动前会检查 `node_modules` 和端口占用；端口冲突时直接给出提示，不会启动到一半失败。
 
+停止服务（关闭 4 个窗口并释放端口）：
+
+```powershell
+npm run stop:all
+# 或
+powershell -ExecutionPolicy Bypass -File .\stop.ps1
+```
+
+`stop.ps1` 优先按 `.run/pids.json` 里记录的窗口 PID 关闭；手工启动（没经过 `start.ps1`）时回退到端口扫描，只结束命令行确实是本项目 `src/lb.ts` / `backend-server.ts` 的进程，其它程序占用同端口时只提示、不误杀。参数与 `start.ps1` 对齐：
+
+```powershell
+.\stop.ps1 -Count 4 -BasePort 3201         # 与启动参数保持一致
+.\stop.ps1 -KeepWindows                    # 只停服务，保留窗口看日志
+.\stop.ps1 -Force                          # 端口被其它进程占用时也强制结束
+```
+
 ### 方式四：本地运行 + Redis
 
 ```bash
@@ -282,6 +298,8 @@ scripts/
   bench.mjs        零依赖压测脚本
 dashboard/
   index.html       单文件控制台（无构建步骤）
+start.ps1          Windows 一键启动（3 后端 + LB，各一个窗口）
+stop.ps1           Windows 一键停止（按 PID 记录或端口扫描）
 ```
 
 ## 设计取舍
@@ -298,6 +316,13 @@ dashboard/
 ## 常见问题
 
 **`EADDRINUSE`**：端口被占用。改 `LB_PORT` / `ADMIN_PORT` / `PORT`，或结束占用进程。
+
+**`.\start.ps1` 提示「禁止运行脚本」**：执行策略限制。用 `powershell -ExecutionPolicy Bypass -File .\start.ps1`，
+或执行一次 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` 后直接用 `.\start.ps1`。
+
+**`stop.ps1` 说端口仍被占用**：先看它输出的「已跳过」行。如果占用者不是本项目的 `src/lb.ts` / `backend-server.ts`
+进程（例如别的开发服务），脚本不会误杀，需要你自己处理；确认要结束就加 `-Force`。
+手工启动的服务没有 `.run/pids.json`，脚本会自动回退到端口扫描，同样会做进程校验。
 
 **某台后端一直 DOWN，`lastError` 是 `HTTP 401` 或 `fetch failed`**：说明那个端口上有别的程序在监听。
 Windows 上 `localhost` 可能先解析到 `::1`，如果别的服务正好占着 `::1:<端口>`，请求会打到它身上。

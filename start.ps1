@@ -108,14 +108,16 @@ if ($busy.Count -gt 0) {
 }
 
 # ---------------- 启动后端 ----------------
+$launched = @()
 Write-Step "正在启动 $Count 台后端服务器..." 'Green'
 for ($i = 0; $i -lt $Count; $i++) {
   $port = $BasePort + $i
   $name = "backend-$($i + 1)"
   $cmd = "`$env:PORT=$port; `$env:BACKEND_ID='$name'; `$env:SIMULATED_DELAY_MS=$DelayMs; npm run start:backend"
-  Start-Process -FilePath 'powershell.exe' `
+  $proc = Start-Process -FilePath 'powershell.exe' `
     -ArgumentList "-NoExit -Command `"$cmd`"" `
-    -WorkingDirectory $root | Out-Null
+    -WorkingDirectory $root -PassThru
+  $launched += [pscustomobject]@{ name = $name; kind = 'backend'; port = $port; pid = $proc.Id }
   Write-Host "  $name -> http://localhost:$port（模拟延迟 ${DelayMs}ms）" -ForegroundColor DarkGray
 }
 
@@ -134,9 +136,21 @@ for ($i = 0; $i -lt $Count; $i++) {
 $backendList = $backends -join ','
 
 $lbCmd = "`$env:LB_PORT=$LbPort; `$env:ADMIN_PORT=$AdminPort; `$env:BACKENDS='$backendList'; npm run start:lb"
-Start-Process -FilePath 'powershell.exe' `
+$lbProc = Start-Process -FilePath 'powershell.exe' `
   -ArgumentList "-NoExit -Command `"$lbCmd`"" `
-  -WorkingDirectory $root | Out-Null
+  -WorkingDirectory $root -PassThru
+$launched += [pscustomobject]@{ name = 'lb'; kind = 'lb'; port = $LbPort; pid = $lbProc.Id }
+
+# ---------------- 记录窗口 PID，供 stop.ps1 精确关闭 ----------------
+# 只记录窗口进程；关闭窗口 / 手工结束后 stop.ps1 会按“PID 存在 + 命令行匹配”跳过失效项。
+$runDir = Join-Path $root '.run'
+New-Item -ItemType Directory -Force -Path $runDir | Out-Null
+[pscustomobject]@{
+  startedAt   = (Get-Date).ToString('o')
+  projectRoot = $root
+  ports       = [pscustomobject]@{ lb = $LbPort; admin = $AdminPort; base = $BasePort; count = $Count }
+  windows     = $launched
+} | ConvertTo-Json -Depth 5 | Set-Content -Path (Join-Path $runDir 'pids.json') -Encoding UTF8
 
 # ---------------- 等待就绪 ----------------
 Write-Step '等待服务就绪...' 'DarkGray'
